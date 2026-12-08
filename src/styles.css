@@ -137,3 +137,13 @@ button:disabled { opacity: .65; cursor: wait; }
   .management-navigation a { font-size: .58rem; overflow-wrap: anywhere; }
   .business-heading h2 { font-size: 1rem; }
 }
+
+.dashboard-list { padding: 16px 18px; display: grid; gap: 10px; color: var(--muted); font-size: .83rem; }
+.dashboard-list :is(div, li) { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.dashboard-list ul { display: grid; gap: 10px; }
+.dashboard-list dd { font-weight: 650; color: #edf3ff; }
+.dashboard-list a { color: var(--blue); }
+.metric-value { overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .management-navigation { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}

@@ -1,5 +1,7 @@
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
+import type { Overview } from './management/overview'
+import { money } from './management/data'
 import { Activity, ArrowUpRight, Bell, CalendarDays, ChartNoAxesCombined, CircleHelp, Clock, CreditCard, Database, LayoutDashboard, Layers, ListFilter, Settings, ShieldCheck, Users, Wallet, WifiOff } from 'lucide-react'
 
 const navigation = [
@@ -29,12 +31,16 @@ const managementNavigation = [
   navigation[0]!,
   { label: 'Clients', href: '#clients', icon: Users },
   { label: 'Abonnements', href: '#abonnements', icon: CreditCard },
+  { label: 'Paiements', href: '#paiements', icon: Wallet },
   { label: 'Catalogue', href: '#catalogue', icon: Layers },
   navigation[3]!,
 ]
 
-export function App({ account, management }: { account?: ReactNode; management?: (online: boolean) => ReactNode }) {
+export function App({ account, management }: { account?: ReactNode; management?: (online: boolean, report: (value: Overview | undefined) => void) => ReactNode }) {
   const online = useSyncExternalStore(subscribeToNetwork, () => navigator.onLine)
+  const [summary, report] = useState<Overview>()
+  const current = online ? summary : undefined
+  const metricValues = [current?.clients, current?.active, current?.dueSeven, current?.finance && money(current.finance.month)]
 
   return (
     <>
@@ -49,7 +55,7 @@ export function App({ account, management }: { account?: ReactNode; management?:
             <a key={href} href={href}><Icon size={19} aria-hidden="true" /><span>{label}</span></a>
           ))}
         </nav>
-        <div className="sidebar-footer"><ShieldCheck size={19} aria-hidden="true" /><div>{account ? 'Espace privé' : 'Environnement local'}<small>V2.0 · Phase 2</small></div></div>
+        <div className="sidebar-footer"><ShieldCheck size={19} aria-hidden="true" /><div>{account ? 'Espace privé' : 'Environnement local'}<small>V2.0 · Phase 4</small></div></div>
       </aside>
       <div className="workspace">
         <header className="topbar">
@@ -69,15 +75,15 @@ export function App({ account, management }: { account?: ReactNode; management?:
               <h1>Tableau de bord</h1>
               <p className="muted">Suivi des abonnements, des échéances et des paiements.</p>
             </div>
-            <span className="timezone"><CalendarDays size={17} aria-hidden="true" /> Africa/Douala</span>
+            <span className="timezone"><CalendarDays size={17} aria-hidden="true" /> {current?.timeZone ?? 'Africa/Douala'}</span>
           </div>
           {!online && <p className="offline-note">Vous êtes hors ligne. Les services en ligne sont indisponibles.</p>}
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Indicateurs">
-            {metrics.map(({ label, description, icon: Icon, tone }) => (
+            {metrics.map(({ label, description, icon: Icon, tone }, index) => (
               <section key={label} className="panel metric">
                 <div className={`metric-icon ${tone}`}><Icon size={20} aria-hidden="true" /></div>
                 <h2>{label}</h2>
-                <p className="metric-value"><span aria-hidden="true">—</span><span className="sr-only">Donnée indisponible</span></p>
+                <p className="metric-value">{metricValues[index] ?? <><span aria-hidden="true">—</span><span className="sr-only">Donnée indisponible</span></>}</p>
                 <p className="metric-description">{description}</p>
               </section>
             ))}
@@ -85,22 +91,33 @@ export function App({ account, management }: { account?: ReactNode; management?:
           <div className="detail-grid">
             <section className="panel detail" id={management ? undefined : "donnees-metier"}>
               <div className="panel-heading"><div><ChartNoAxesCombined size={19} aria-hidden="true" /><h2>Encaissements</h2></div><span>Ce mois</span></div>
-              <div className="empty">
+              {current?.finance ? <dl className="dashboard-list">
+                <div><dt>Aujourd’hui</dt><dd>{money(current.finance.day)}</dd></div>
+                <div><dt>Cette année</dt><dd>{money(current.finance.year)}</dd></div>
+                <div><dt>Dépenses du mois</dt><dd>{money(current.finance.expenses)}</dd></div>
+                <div><dt>Bénéfice du mois</dt><dd>{money(current.finance.profit)}</dd></div>
+              </dl> : <div className="empty">
                 <div className="empty-icon"><Activity size={25} aria-hidden="true" /></div>
-                <h3>Source de données à connecter</h3>
-                <p>Les encaissements validés apparaîtront ici après la configuration de Supabase.</p>
-              </div>
+                <h3>{current ? 'Accès financier réservé' : 'Encaissements indisponibles'}</h3>
+                {current && <p>Ce bilan est réservé au super administrateur.</p>}
+              </div>}
             </section>
             <section className="panel detail" id="rappels">
               <div className="panel-heading"><div><Bell size={19} aria-hidden="true" /><h2>Prochaines expirations</h2></div><ListFilter size={17} aria-hidden="true" /></div>
-              <div className="empty">
+              {current ? <div className="dashboard-list">
+                <p>{current.dueToday} aujourd’hui · {current.dueTwo} dans les deux prochains jours · {current.expired} expiré(s)</p>
+                {current.upcoming.length ? <ul>{current.upcoming.map(item => <li key={item.reference}>
+                  <a href={`#abonnement-${item.reference}`}>{item.client} · {item.group} · {item.date}</a>
+                  {item.phone && <a href={`https://wa.me/${item.phone.slice(1)}`} target="_blank" rel="noreferrer">WhatsApp</a>}
+                </li>)}</ul> : <p>Aucune échéance dans les sept prochains jours.</p>}
+              </div> : <div className="empty">
                 <div className="empty-icon"><CalendarDays size={25} aria-hidden="true" /></div>
                 <h3>Échéances indisponibles</h3>
-                <p>Les rappels et échéances seront affichés quand les abonnements seront connectés.</p>
-              </div>
+                <p>Les échéances sont chargées depuis le projet connecté.</p>
+              </div>}
             </section>
           </div>
-          {management?.(online)}
+          {management?.(online, report)}
           <section className="panel setup" id="configuration">
             <div className="metric-icon orange"><CircleHelp size={21} aria-hidden="true" /></div>
             <div>

@@ -1,0 +1,62 @@
+import { businessDate } from './data'
+import type { Client, Group, Period, Subscription } from './data'
+import { addDuration } from '../domain/subscription-dates'
+import { netAmount } from './finance'
+import type { Expense, Payment, Renewal } from './finance'
+
+export type Overview = {
+  timeZone: string; clients: number; active: number; expired: number; dueToday: number; dueTwo: number;
+  dueSeven: number; renewals: number;
+  upcoming: { reference: string; client: string; group: string; date: string; phone?: string }[];
+  finance?: { day: bigint; month: bigint; year: bigint; expenses: bigint; profit: bigint }
+}
+
+export function overview(input: {
+  clients: Client[]; groups: Group[]; subscriptions: Subscription[]; periods: Period[]; payments: Payment[];
+  renewals: Renewal[]; expenses: Expense[]; timeZone: string; quotedAt: number
+}, administrator: boolean): Overview {
+  const { timeZone, quotedAt } = input
+  const today = businessDate(timeZone, quotedAt)
+  const withinTwo = addDuration(today, 2, 'day')
+  const withinWeek = addDuration(today, 7, 'day')
+  const current = new Map(input.periods.map(period => [period.subscription_id, period]))
+  const clients = new Map(input.clients.map(client => [client.id, client]))
+  const groups = new Map(input.groups.map(group => [group.id, group.name]))
+  const live = input.subscriptions.flatMap(subscription => {
+    const period = current.get(subscription.id)
+    if (!period || subscription.archived_at || subscription.administrative_status !== 'open') return []
+    return [{ date: period.expiration_date, subscription }]
+  })
+  const pending = live.filter(item => item.date >= today)
+  const upcoming = pending.filter(item => item.date <= withinWeek).sort((a, b) => a.date.localeCompare(b.date))
+  const result: Overview = {
+    timeZone, clients: input.clients.filter(item => !item.deleted_at).length, active: pending.length,
+    expired: live.length - pending.length, dueToday: upcoming.filter(item => item.date === today).length,
+    dueTwo: upcoming.filter(item => item.date > today && item.date <= withinTwo).length,
+    dueSeven: upcoming.filter(item => item.date > today).length, renewals: input.renewals.length,
+    upcoming: upcoming.slice(0, 5).map(({ date, subscription }) => {
+      const client = clients.get(subscription.client_id)
+      return { date, reference: subscription.reference, client: client?.full_name ?? subscription.reference,
+        group: groups.get(subscription.group_id) ?? '', phone: client?.whatsapp_normalized ?? client?.phone_normalized }
+    }),
+  }
+  if (!administrator) return result
+  const finance = { day: 0n, month: 0n, year: 0n, expenses: 0n, profit: 0n }
+  const thisMonth = today.slice(0, 7)
+  const thisYear = today.slice(0, 4)
+  for (const payment of input.payments) {
+    const timestamp = Date.parse(payment.occurred_at)
+    if (timestamp > quotedAt) continue
+    const date = businessDate(timeZone, timestamp)
+    const amount = netAmount(payment)
+    if (date === today) finance.day += amount
+    if (date.startsWith(thisMonth)) finance.month += amount
+    if (date.startsWith(thisYear)) finance.year += amount
+  }
+  for (const expense of input.expenses) {
+    const timestamp = Date.parse(expense.occurred_at)
+    if (timestamp <= quotedAt && businessDate(timeZone, timestamp).startsWith(thisMonth)) finance.expenses += BigInt(expense.amount_xaf)
+  }
+  finance.profit = finance.month - finance.expenses
+  return { ...result, finance }
+}
