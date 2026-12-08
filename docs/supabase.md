@@ -48,3 +48,9 @@ Vérifier que l’association retourne une ligne avant de clôturer l’opérati
 ### Résultat des vérifications de phase 2
 
 La migration a également été exécutée sur PostgreSQL 17 éphémère avec GoTrue, PostgREST et Mailpit locaux. Les parcours Chromium sur ordinateur et téléphone ont couvert la connexion, l’interdiction d’inscription publique, le refus d’un non-membre, la vérification TOTP, le refus RLS avant validation du facteur, la déconnexion et le changement de mot de passe par lien de récupération PKCE. Les données utilisées pendant ces vérifications étaient synthétiques.
+
+### Contrôle RLS sur le projet dédié
+
+Après confirmation de la cible et autorisation d’exécution, lancer `scripts/verify-remote-rls.sql` dans une session SQL unique. Ce script crée des comptes, sessions, appartenances, un facteur TOTP et un service synthétiques dans une transaction. Il teste des modifications uniquement sur des lignes synthétiques et termine par `ROLLBACK`. Le test de session invalide utilise un UUID de session inexistant. Aucun compte réel ne sert de fixture.
+
+Les noms de fichiers de migration reprennent les versions horodatées enregistrées par le service de migration distant. La seconde migration restreint l’exécution directe du déclencheur de plate-forme `ensure_rls` quand il existe. Le déclencheur reste actif. Les signalements informatifs de RLS sans politique sur les tables privées reflètent leur fermeture actuelle aux rôles de l’API.

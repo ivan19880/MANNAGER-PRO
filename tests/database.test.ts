@@ -27,7 +27,7 @@ before(async () => {
     create function auth.uid() returns uuid language sql stable as
       $$ select (auth.jwt()->>'sub')::uuid $$;
   `)
-  const migration = new URL('../supabase/migrations/20261208210326_foundation.sql', import.meta.url)
+  const migration = new URL('../supabase/migrations/20261208213109_foundation.sql', import.meta.url)
   await db.exec(await readFile(migration, 'utf8'))
   const { rows } = await db.query<{ id: string }>("select id from public.organizations where slug = 'streaming-by-ivanovich'")
   organization = rows[0]!.id
