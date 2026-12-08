@@ -86,3 +86,19 @@ h1 { margin: 7px 0; font-size: clamp(2rem, 4vw, 2.85rem); font-weight: 760; lett
   .setup > div:nth-child(2) { flex: 1; }
   .setup a { margin-left: 52px; }
 }
+
+.auth-page { display: grid; min-height: 100dvh; place-items: center; }
+.auth-panel { width: min(100%, 450px); padding: clamp(20px, 6vw, 34px); }
+.auth-panel > img { display: block; width: min(220px, 100%); height: auto; margin-bottom: 24px; }
+.auth-panel h1 { margin: 14px 0 18px; font-size: 1.8rem; }
+.auth-form, .account-section { display: grid; gap: 12px; }
+.auth-form label { display: grid; gap: 5px; font-size: .85rem; }
+.auth-form input { min-height: 44px; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: #0d1424; }
+.auth-form button, .account-section button { min-height: 44px; }
+.auth-form button, .account-section button:not(.text-button) { border-radius: 8px; padding: 8px 12px; background: #1d61b9; }
+.auth-panel p[role="status"] { font-size: .85rem; color: var(--muted); margin-top: 9px; }
+.text-button { color: var(--blue); cursor: pointer; min-height: 44px; text-align: start; }
+.auth-panel button:focus-visible, .auth-form input:focus-visible, .account-section button:focus-visible, .account-section summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+button:disabled { opacity: .65; cursor: wait; }
+.account-section summary { color: var(--blue); cursor: pointer; padding-block: 8px; }
+.account-section code { overflow-wrap: anywhere; color: #edf3ff; }

@@ -16,11 +16,13 @@
     "node": "^24.0.0"
   },
   "dependencies": {
+    "@supabase/supabase-js": "2.120.0",
     "lucide-react": "1.89.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@eslint/js": "10.0.1",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "26.6.11",
