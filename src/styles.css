@@ -147,3 +147,8 @@ button:disabled { opacity: .65; cursor: wait; }
 @media (max-width: 700px) {
   .management-navigation { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
+
+.notification-link { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  min-width: 44px; min-height: 44px; color: var(--blue); }
+.notification-link span { min-width: 19px; padding: 1px 4px; text-align: center; border-radius: 8px;
+  background: #ffc27a; color: #101828; font-size: .7rem; font-weight: 700; }
