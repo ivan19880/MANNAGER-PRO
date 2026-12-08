@@ -17,6 +17,7 @@ before(async () => {
   await db.exec(`
     create role anon;
     create role authenticated;
+    create role service_role;
     create schema auth;
     grant usage on schema auth to anon, authenticated;
     create table auth.users (id uuid primary key);
@@ -29,7 +30,7 @@ before(async () => {
   `)
   const migration = new URL('../supabase/migrations/20261208213109_foundation.sql', import.meta.url)
   await db.exec(await readFile(migration, 'utf8'))
-  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261208224724_automated_reminders.sql']) {
+  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261208224724_automated_reminders.sql', '20261208224727_web_push.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'))
   }
   const { rows } = await db.query<{ id: string }>("select id from public.organizations where slug = 'streaming-by-ivanovich'")
@@ -395,4 +396,93 @@ test('Le centre interne reçoit une fois les encaissements, remboursements et re
     { kind: 'refund', total: 1 },
     { kind: 'renewal', total: 2 },
   ])
+})
+
+test('Web Push : appareils privés, test limité, bail, reprise et retrait après 410', async () => {
+  const call = 'select public.manage_push_device($1,$2,$3) as value'
+  const endpoint = 'https://web.push.apple.com/fixture-endpoint'
+  const keys = { endpoint, p256dh: 'A'.repeat(87), auth: 'B'.repeat(22), label: 'iPhone de test' }
+  const device = await asUser(manager, async () => {
+    await assert.rejects(db.query(call, [organization, 'register', { ...keys, endpoint: 'https://web.push.apple.com.evil.test/path' }]), { code: '22023' })
+    const { rows } = await db.query<{ value: { id: string } }>(call, [organization, 'register', keys])
+    const id = rows[0]!.value.id
+    await db.query(call, [organization, 'test', { id }])
+    await assert.rejects(db.query(call, [organization, 'test', { id }]), { code: '22023' })
+    await assert.rejects(db.query('select public.claim_push()'), { code: '42501' })
+    return id
+  })
+  await asUser(admin, () => assert.rejects(db.query(call, [organization, 'remove', { id: device }]), { code: '42501' }), 'aal2')
+
+  async function asDelivery<T>(operation: () => Promise<T>) {
+    await db.exec('set role service_role')
+    try { return await operation() } finally { await db.exec('reset role') }
+  }
+  async function claim() {
+    const { rows } = await db.query<{ data: { id: string; claim_token: string; endpoint: string }[] }>('select public.claim_push() as data')
+    return rows[0]!.data
+  }
+  const first = await asDelivery(claim)
+  assert.equal(first.length, 1)
+  assert.equal(first[0]?.endpoint, endpoint)
+  assert.deepEqual(await asDelivery(claim), [])
+  const finish = 'select public.finish_push($1,$2,$3,$4) as ok'
+  const job = first[0]!
+  await asDelivery(async () => {
+    assert.equal((await db.query<{ ok: boolean }>(finish, [job.id, crypto.randomUUID(), 410, null])).rows[0]?.ok, false)
+    assert.equal((await db.query<{ ok: boolean }>(finish, [job.id, job.claim_token, 429, 180])).rows[0]?.ok, true)
+  })
+  assert.deepEqual(await asDelivery(claim), [])
+  await db.query('update private.notification_deliveries set next_attempt_at=now() where id=$1', [job.id])
+  const again = (await asDelivery(claim))[0]!
+  assert.notEqual(again.claim_token, job.claim_token)
+  await asDelivery(() => db.query(finish, [again.id, again.claim_token, 410, null]))
+  const retired = await db.query<{ retired: boolean; endpoint: string | null; p256dh: string | null; auth_key: string | null }>(
+    'select retired_at is not null as retired, endpoint, p256dh, auth_key from private.push_subscriptions where id=$1', [device],
+  )
+  assert.deepEqual(retired.rows[0], { retired: true, endpoint: null, p256dh: null, auth_key: null })
+  const result = await db.query('select status, attempts, error_code from private.notification_deliveries where id=$1', [job.id])
+  assert.deepEqual(result.rows[0], { status: 'failed', attempts: 2, error_code: '410' })
+  await asUser(manager, async () => {
+    const { rows } = await db.query<{ value: unknown[] }>(call, [organization, 'list', {}])
+    assert.deepEqual(rows[0]?.value, [])
+  })
+})
+
+test('Un rappel serveur crée une livraison unique par appareil autorisé', async () => {
+  const { rows } = await db.query<{ group_id: string; id: string }>(
+    "select p.group_id,p.id from public.service_plans p join public.service_groups g using (organization_id) where p.group_id=g.id and g.available and p.available limit 1",
+  )
+  const offer = rows[0]!
+  const quote = (await db.query<{ price: number }>(`select least(p.price_xaf, coalesce((select min(price_xaf) from public.promotions
+    where plan_id=p.id and enabled and now() between starts_at and ends_at),p.price_xaf)) as price from public.service_plans p where id=$1`,
+  [offer.id])).rows[0]!.price
+  const saved = (await asUser(manager, () => db.query<{ id: string }>(`select public.save_subscription($1,null,$2,$3,$4,1,'month',current_date-1,
+    current_date,0,$5,'open',null,null) as id`, [organization, client, offer.group_id, offer.id, quote]))).rows[0]!.id
+  const call = 'select public.manage_push_device($1,$2,$3) as value'
+  await asUser(manager, async () => {
+    for (const name of ['allowed','muted']) {
+      const { rows } = await db.query<{ value: { id: string } }>(call, [organization, 'register', {
+        endpoint: 'https://web.push.apple.com/' + name, p256dh: 'G'.repeat(87), auth: 'H'.repeat(22), label: name,
+      }])
+      if (name === 'muted') await db.query(call, [organization, 'preferences', {
+        id: rows[0]!.value.id, label: name, enabled: true, disabled_days: [0], hide_details: true,
+      }])
+    }
+  })
+  await db.query(`insert into public.reminder_overrides (organization_id,subscription_id,period_id,rule_id,scheduled_at)
+    select $1,$2,p.id,r.id,now()-interval '1 minute' from public.current_subscription_periods p
+    join public.reminder_rules r on r.organization_id=p.organization_id and r.days_before=0
+    where p.subscription_id=$2`, [organization, saved])
+  await db.query('select private.run_reminder_job()')
+  await db.query('select private.run_reminder_job()')
+  const { rows: deliveries } = await db.query(`select d.label,p.status from private.notification_deliveries p
+    join public.reminders r on r.id=p.reminder_id join private.push_subscriptions d on d.id=p.device_id
+    where r.subscription_id=$1`, [saved])
+  assert.deepEqual(deliveries, [{ label: 'allowed', status: 'pending' }])
+  await db.query('update public.reminder_rules set enabled=false where organization_id=$1 and days_before=0', [organization])
+  const claim = await db.query<{ data: unknown[] }>('select public.claim_push() as data')
+  assert.deepEqual(claim.rows[0]?.data, [])
+  const obsolete = await db.query(`select p.status from private.notification_deliveries p
+    join public.reminders r on r.id=p.reminder_id where r.subscription_id=$1`, [saved])
+  assert.deepEqual(obsolete.rows, [{ status: 'cancelled' }])
 })

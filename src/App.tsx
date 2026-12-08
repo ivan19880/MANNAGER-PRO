@@ -55,7 +55,7 @@ export function App({ account, management }: { account?: ReactNode; management?:
             <a key={href} href={href}><Icon size={19} aria-hidden="true" /><span>{label}</span></a>
           ))}
         </nav>
-        <div className="sidebar-footer"><ShieldCheck size={19} aria-hidden="true" /><div>{account ? 'Espace privé' : 'Environnement local'}<small>V2.0 · Phase 5</small></div></div>
+        <div className="sidebar-footer"><ShieldCheck size={19} aria-hidden="true" /><div>{account ? 'Espace privé' : 'Environnement local'}<small>V2.0 · Phase 6</small></div></div>
       </aside>
       <div className="workspace">
         <header className="topbar">
@@ -125,6 +125,7 @@ export function App({ account, management }: { account?: ReactNode; management?:
             <div className="metric-icon orange"><CircleHelp size={21} aria-hidden="true" /></div>
             <div>
               <h2>{account ? 'Compte et sécurité' : 'Configuration de l’application'}</h2>
+              {management && <a className="push-settings-link" href="#appareils-push">Gérer mes notifications Push</a>}
               {account ?? <p>Interface locale. L’accès administrateur nécessite le projet Supabase dédié.</p>}
             </div>
             <a href="https://github.com/ivan19880/ivanovich-subscription-manager#readme" target="_blank" rel="noreferrer">Documentation <ArrowUpRight size={16} aria-hidden="true" /></a>

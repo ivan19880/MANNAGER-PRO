@@ -152,3 +152,7 @@ button:disabled { opacity: .65; cursor: wait; }
   min-width: 44px; min-height: 44px; color: var(--blue); }
 .notification-link span { min-width: 19px; padding: 1px 4px; text-align: center; border-radius: 8px;
   background: #ffc27a; color: #101828; font-size: .7rem; font-weight: 700; }
+
+.pwa-update { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 14px;
+  background: #192b47; color: #edf3ff; font-size: .84rem; }
+.pwa-update button, .push-settings-link { color: var(--blue); text-decoration: underline; }

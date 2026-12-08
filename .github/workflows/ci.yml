@@ -16,3 +16,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.5.6
+      - run: deno check --frozen --node-modules-dir=none --config supabase/functions/send-push/deno.json supabase/functions/send-push/index.ts
+      - run: deno test --frozen --node-modules-dir=none --config supabase/functions/send-push/deno.json supabase/functions/send-push/transport_test.ts
