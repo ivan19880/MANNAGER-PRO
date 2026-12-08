@@ -29,7 +29,7 @@ before(async () => {
   `)
   const migration = new URL('../supabase/migrations/20261208213109_foundation.sql', import.meta.url)
   await db.exec(await readFile(migration, 'utf8'))
-  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql']) {
+  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261208224724_automated_reminders.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'))
   }
   const { rows } = await db.query<{ id: string }>("select id from public.organizations where slug = 'streaming-by-ivanovich'")
@@ -324,4 +324,75 @@ test('les corrections de dates sont réservées au super administrateur et trac�
   }, 'aal2')
   const changes = await db.query('select * from private.financial_date_changes where event_id=$1', [payment.id])
   assert.equal(changes.rows.length, 1)
+})
+
+test('Cron programme J-7, J-2 et J-0 à Douala puis publie une seule fois', async () => {
+  const { rows } = await db.query<{ id: string }>("select id from public.subscription_periods where expiration_date='2028-06-30'")
+  const period = rows[0]!.id
+  async function run(tick: string) {
+    const result = await db.query<{ id: string }>('select private.run_reminder_job_at($1) as id', [tick])
+    const job = await db.query<{ status: string; error_code: string | null }>('select status, error_code from public.job_runs where id=$1', [result.rows[0]?.id])
+    assert.deepEqual(job.rows[0], { status: 'succeeded', error_code: null })
+  }
+  await run('2028-06-21T08:00:00Z')
+  const reminders = await db.query<{ time: string }>(
+    "select to_char(scheduled_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') as time from public.reminders where period_id=$1 and cancelled_at is null order by scheduled_at", [period],
+  )
+  assert.deepEqual(reminders.rows.map(row => row.time), ['2028-06-23 08:00', '2028-06-28 08:00', '2028-06-30 08:00'])
+  await run('2028-06-23T07:59:59Z')
+  await run('2028-06-23T08:00:00Z')
+  await run('2028-06-23T08:01:00Z')
+  const notification = await db.query<{ id: string; days_before: number }>(
+    'select n.id, n.days_before from public.notifications n join public.reminders r on r.id=n.reminder_id where r.period_id=$1', [period],
+  )
+  assert.equal(notification.rows.length, 1)
+  assert.equal(notification.rows[0]?.days_before, 7)
+  const id = notification.rows[0]!.id
+  await asUser(manager, async () => {
+    await db.query('select public.update_notification_receipts($1,$2,false)', [organization, id])
+    await db.query('select public.update_notification_receipts($1,$2,true)', [organization, id])
+    assert.equal((await db.query('select * from public.notification_receipts where notification_id=$1 and archived_at is not null', [id])).rows.length, 1)
+  })
+  await asUser(admin, async () => assert.equal((await db.query('select * from public.notification_receipts where notification_id=$1', [id])).rows.length, 0), 'aal2')
+  await asUser(otherAdmin, async () => assert.equal((await db.query('select * from public.notifications where id=$1', [id])).rows.length, 0))
+  await asUser(manager, () => assert.rejects(db.query('select private.run_reminder_job()'), { code: '42501' }))
+
+  await run('2028-06-30T09:00:00Z')
+  const after = await db.query<{ days_before: number }>(
+    'select n.days_before from public.notifications n join public.reminders r on r.id=n.reminder_id where r.period_id=$1 order by n.created_at', [period],
+  )
+  assert.deepEqual(after.rows.map(row => row.days_before), [7, 0])
+  assert.equal((await db.query('select * from public.reminders where period_id=$1 and skip_reason=\'missed\'', [period])).rows.length, 1)
+})
+
+test('Une modification de l’horaire, une exception et une suspension replanifient les échéances', async () => {
+  const current = (await db.query<{ id: string; subscription_id: string }>(
+    "select id, subscription_id from public.current_subscription_periods where expiration_date='2028-06-30'",
+  )).rows[0]!
+  await db.query("update public.settings set time_zone='Africa/Abidjan' where organization_id=$1", [organization])
+  await db.query("update public.reminder_rules set local_time='10:30' where organization_id=$1 and days_before=2", [organization])
+  let result = await db.query<{ id: string }>("select private.run_reminder_job_at('2028-06-24T08:00:00Z') as id")
+  assert.equal((await db.query<{ status: string }>('select status from public.job_runs where id=$1', [result.rows[0]?.id])).rows[0]?.status, 'succeeded')
+  const updated = await db.query('select id from public.reminders where period_id=$1 and scheduled_at=$2 and cancelled_at is null', [current.id, '2028-06-28T10:30:00Z'])
+  assert.equal(updated.rows.length, 1)
+  await db.query(`insert into public.reminder_overrides (organization_id,subscription_id,period_id,rule_id,scheduled_at)
+    select $1,$2,$3,id,'2028-06-29T13:40:00Z' from public.reminder_rules where organization_id=$1 and days_before=2`,
+  [organization, current.subscription_id, current.id])
+  await db.query("select private.run_reminder_job_at('2028-06-25T08:00:00Z')")
+  assert.equal((await db.query('select id from public.reminders where period_id=$1 and scheduled_at=$2 and cancelled_at is null', [current.id, '2028-06-29T13:40:00Z'])).rows.length, 1)
+  await db.query("update public.subscriptions set administrative_status='suspended' where id=$1", [current.subscription_id])
+  result = await db.query<{ id: string }>("select private.run_reminder_job_at('2028-06-29T14:00:00Z') as id")
+  assert.equal((await db.query<{ status: string }>('select status from public.job_runs where id=$1', [result.rows[0]?.id])).rows[0]?.status, 'succeeded')
+  assert.equal((await db.query('select id from public.reminders where period_id=$1 and cancelled_at is null and published_at is null', [current.id])).rows.length, 0)
+})
+
+test('Le centre interne reçoit une fois les encaissements, remboursements et renouvellements', async () => {
+  const events = await db.query<{ kind: string; total: number }>(
+    "select kind, count(*)::int as total from public.notifications where kind <> 'reminder' group by kind order by kind",
+  )
+  assert.deepEqual(events.rows, [
+    { kind: 'payment', total: 3 },
+    { kind: 'refund', total: 1 },
+    { kind: 'renewal', total: 2 },
+  ])
 })

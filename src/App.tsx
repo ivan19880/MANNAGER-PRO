@@ -55,7 +55,7 @@ export function App({ account, management }: { account?: ReactNode; management?:
             <a key={href} href={href}><Icon size={19} aria-hidden="true" /><span>{label}</span></a>
           ))}
         </nav>
-        <div className="sidebar-footer"><ShieldCheck size={19} aria-hidden="true" /><div>{account ? 'Espace privé' : 'Environnement local'}<small>V2.0 · Phase 4</small></div></div>
+        <div className="sidebar-footer"><ShieldCheck size={19} aria-hidden="true" /><div>{account ? 'Espace privé' : 'Environnement local'}<small>V2.0 · Phase 5</small></div></div>
       </aside>
       <div className="workspace">
         <header className="topbar">
@@ -63,6 +63,9 @@ export function App({ account, management }: { account?: ReactNode; management?:
             <img src="/streaming-by-ivanovich.png" width="660" height="220" alt="" />
           </a>
           <span className="topbar-name">Ivanovich Subscription Manager</span>
+          {management && <a className="notification-link" href="#notifications" aria-label={`Notifications, ${current?.unread ?? 0} non lues`}>
+            <Bell size={18} aria-hidden="true" />{Boolean(current?.unread) && <span aria-hidden="true">{current?.unread}</span>}
+          </a>}
           <span className="connection" role="status">
             {online ? <span className="status-dot" /> : <WifiOff size={15} aria-hidden="true" />}
             {online ? account ? 'Session active' : 'Configuration requise' : 'Hors ligne'}

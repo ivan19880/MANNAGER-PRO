@@ -3,17 +3,18 @@ import type { Client, Group, Period, Subscription } from './data'
 import { addDuration } from '../domain/subscription-dates'
 import { netAmount } from './finance'
 import type { Expense, Payment, Renewal } from './finance'
+import type { Notice, Receipt } from './Reminders'
 
 export type Overview = {
   timeZone: string; clients: number; active: number; expired: number; dueToday: number; dueTwo: number;
-  dueSeven: number; renewals: number;
+  dueSeven: number; renewals: number; unread: number;
   upcoming: { reference: string; client: string; group: string; date: string; phone?: string }[];
   finance?: { day: bigint; month: bigint; year: bigint; expenses: bigint; profit: bigint }
 }
 
 export function overview(input: {
   clients: Client[]; groups: Group[]; subscriptions: Subscription[]; periods: Period[]; payments: Payment[];
-  renewals: Renewal[]; expenses: Expense[]; timeZone: string; quotedAt: number
+  renewals: Renewal[]; expenses: Expense[]; notices: Notice[]; receipts: Receipt[]; timeZone: string; quotedAt: number
 }, administrator: boolean): Overview {
   const { timeZone, quotedAt } = input
   const today = businessDate(timeZone, quotedAt)
@@ -29,11 +30,13 @@ export function overview(input: {
   })
   const pending = live.filter(item => item.date >= today)
   const upcoming = pending.filter(item => item.date <= withinWeek).sort((a, b) => a.date.localeCompare(b.date))
+  const readIds = new Set(input.receipts.filter(item => item.read_at).map(item => item.notification_id))
   const result: Overview = {
     timeZone, clients: input.clients.filter(item => !item.deleted_at).length, active: pending.length,
     expired: live.length - pending.length, dueToday: upcoming.filter(item => item.date === today).length,
     dueTwo: upcoming.filter(item => item.date > today && item.date <= withinTwo).length,
     dueSeven: upcoming.filter(item => item.date > today).length, renewals: input.renewals.length,
+    unread: input.notices.filter(item => !readIds.has(item.id)).length,
     upcoming: upcoming.slice(0, 5).map(({ date, subscription }) => {
       const client = clients.get(subscription.client_id)
       return { date, reference: subscription.reference, client: client?.full_name ?? subscription.reference,

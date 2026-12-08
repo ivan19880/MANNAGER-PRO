@@ -6,6 +6,8 @@ import type { SaveClient } from './Clients'
 import { Subscriptions } from './Subscriptions'
 import { Expenses, Finance } from './Finance'
 import { Renewals } from './Renewals'
+import { Reminders, ReminderSettings } from './Reminders'
+import type { Notice, Receipt, Reminder, ReminderOverride, Rule } from './Reminders'
 import { overview } from './overview'
 import type { Overview } from './overview'
 import type { Expense, FinancialOperation, Payment, Renewal } from './finance'
@@ -13,17 +15,20 @@ import { businessDate, message, rows, saveRow } from './data'
 import type { Client, Group, Period, Plan, Promotion, ReferencePrice, Service, Subscription } from './data'
 
 async function load(db: SupabaseClient, org: string, administrator: boolean) {
-  const [clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, settings] = await Promise.all([
+  const [clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, settings] = await Promise.all([
     rows<Client>(db, 'clients', org), rows<Service>(db, 'services', org), rows<Group>(db, 'service_groups', org),
     rows<Plan>(db, 'service_plans', org), rows<Promotion>(db, 'promotions', org),
     rows<ReferencePrice>(db, 'service_reference_prices', org, 'service_id'),
     rows<Subscription>(db, 'subscriptions', org), rows<Period>(db, 'current_subscription_periods', org),
     rows<Period>(db, 'subscription_periods', org), rows<Payment>(db, 'payments', org),
     rows<Renewal>(db, 'renewals', org), administrator ? rows<Expense>(db, 'expenses', org) : Promise.resolve([]),
+    rows<Notice>(db, 'notifications', org), rows<Receipt>(db, 'notification_receipts', org, 'notification_id'),
+    rows<Reminder>(db, 'reminders', org), rows<Rule>(db, 'reminder_rules', org),
+    administrator ? rows<ReminderOverride>(db, 'reminder_overrides', org, 'period_id') : Promise.resolve([]),
     db.from('settings').select('time_zone').eq('organization_id', org).single(),
   ])
   if (settings.error) throw settings.error
-  return { clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, timeZone: settings.data.time_zone as string, quotedAt: Date.now() }
+  return { clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, timeZone: settings.data.time_zone as string, quotedAt: Date.now() }
 }
 
 export function Management({ db, org, administrator, online, report }: {
@@ -119,6 +124,28 @@ export function Management({ db, org, administrator, online, report }: {
     <Renewals {...data} administrator={administrator} current={data.periods} periods={data.allPeriods}
       selected={renewing} onSelect={setRenewing} today={today} stamp={stamp} busy={busy} write={(request, details) => financialWrite('renew_subscription', request, details)} correction={correction} />
     {administrator && <Expenses {...data} periods={data.allPeriods} stamp={stamp} busy={busy} write={(request, details) => financialWrite('record_expense', request, details)} />}
+    <Reminders {...data} now={data.quotedAt} busy={busy} mark={(id, archive) => mutate(async () => {
+      const { error: problem } = await db.rpc('update_notification_receipts', { target_org: org, target_notification: id, archive })
+      if (problem) throw problem
+    })} />
+    {administrator && <ReminderSettings {...data} busy={busy}
+      saveRule={(values, existing) => mutate(() => saveRow(db, org, 'reminder_rules', values, existing))}
+      saveOverride={(values, existing) => mutate(async () => {
+        const result = existing
+          ? await db.from('reminder_overrides').update({ scheduled_at: values.scheduled_at }).eq('organization_id', org)
+              .eq('period_id', values.period_id).eq('rule_id', values.rule_id)
+          : await db.from('reminder_overrides').insert({ ...values, organization_id: org })
+        if (result.error) throw result.error
+      })}
+      removeOverride={values => mutate(async () => {
+        const { error: problem } = await db.from('reminder_overrides').delete().eq('organization_id', org)
+          .eq('period_id', values.period_id).eq('rule_id', values.rule_id)
+        if (problem) throw problem
+      })}
+      saveTimeZone={timeZone => mutate(async () => {
+        const { error: problem } = await db.from('settings').update({ time_zone: timeZone }).eq('organization_id', org)
+        if (problem) throw problem
+      })} />}
     <Catalog {...data} administrator={administrator} busy={busy}
       save={(table, values, entry) => mutate(() => saveRow(db, org, table, values, entry))} />
   </div>

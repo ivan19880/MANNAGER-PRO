@@ -15,6 +15,7 @@ export async function rows<T>(db: SupabaseClient, table: string, org: string, or
   const size = 500
   for (let offset = 0; ; offset += size) {
     let query = db.from(table).select('*').eq('organization_id', org).order(order)
+    if (table === 'reminder_overrides') query = query.order('rule_id')
     if (table === 'service_reference_prices') query = query.order('duration_quantity').order('duration_unit')
     const { data, error } = await query.range(offset, offset + size - 1)
     if (error) throw error
