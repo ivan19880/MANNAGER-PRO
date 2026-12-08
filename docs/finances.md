@@ -9,4 +9,4 @@
 
 ## Validation et déploiement
 
-La migration `20261208215928_payments_and_renewals.sql` dépend de celle de gestion des abonnements. En local, appliquer la chaîne des migrations à une base de test, puis vérifier la connexion, les paiements et le renouvellement avec des comptes synthétiques. L’application distante des migrations nécessite la confirmation de la cible dédiée et l’autorisation du propriétaire.
+La migration `20261208224610_payments_and_renewals.sql` dépend de celle de gestion des abonnements. En local, appliquer la chaîne des migrations à une base de test, puis vérifier la connexion, les paiements et le renouvellement avec des comptes synthétiques. L’application distante des migrations nécessite la confirmation de la cible dédiée et l’autorisation du propriétaire.

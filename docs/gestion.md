@@ -12,7 +12,7 @@ Les écrans sont accessibles après vérification de l’appartenance à Streami
 
 Appliquer les migrations sur une base de développement dédiée selon le [guide Supabase](supabase.md). Utiliser la clé publique et l’URL de ce projet de test, puis démarrer Vite. En test, activer un service et un sous-groupe autorisé, et créer une formule disponible avant de vendre. Aucune donnée de test n’est ajoutée au projet distant.
 
-La migration `20261208214348_subscription_management.sql` introduit les opérations transactionnelles et la vue à sécurité invocateur servant les périodes courantes. Elle reste à appliquer au projet dédié après validation et autorisation. Les modes de paiement, les écritures financières, les coûts de revient et les renouvellements appartiennent à la phase 4.
+La migration `20261208224543_subscription_management.sql` introduit les opérations transactionnelles et la vue à sécurité invocateur servant les périodes courantes. Elle reste à appliquer au projet dédié après validation et autorisation. Les modes de paiement, les écritures financières, les coûts de revient et les renouvellements appartiennent à la phase 4.
 
 ## Vérifications
 

@@ -4,8 +4,8 @@ Cible unique : projet Supabase `ivanovich-subscription-manager`, référence `cq
 
 | Intervention soumise à autorisation | Effet |
 | --- | --- |
-| Appliquer `20261208214348_subscription_management.sql` | Ajoute les fonctions d’abonnement et de corbeille, et la vue des périodes courantes. Remplace la politique `clients.member_read` dans la même transaction pour réserver les fiches en corbeille au super administrateur. |
-| Appliquer ensuite `20261208215928_payments_and_renewals.sql` | Ajoute les tables de paiements, dépenses et renouvellements, ainsi que les fonctions, droits et protections du registre financier. |
+| Appliquer `20261208224543_subscription_management.sql` | Ajoute les fonctions d’abonnement et de corbeille, et la vue des périodes courantes. Remplace la politique `clients.member_read` dans la même transaction pour réserver les fiches en corbeille au super administrateur. |
+| Appliquer ensuite `20261208224610_payments_and_renewals.sql` | Ajoute les tables de paiements, dépenses et renouvellements, ainsi que les fonctions, droits et protections du registre financier. |
 | Exécuter les essais distants après le contrôle d’historique | Vérifie rôles, dates, paiements et renouvellements avec des fixtures synthétiques dans une transaction terminée par `ROLLBACK`. |
 
 Les deux migrations ne suppriment ni objet de données ni ligne pendant leur application. Les mises à jour figurent dans le corps des fonctions et prennent effet lors d’une action métier autorisée. La corbeille marque une fiche et préserve ses relations. Aucune modification d’un projet tiers, extension facturable ou activation de cron n’est nécessaire aux phases 3 et 4.
