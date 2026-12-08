@@ -6,3 +6,4 @@
 - Utiliser Node 24 et `npm ci`. Avant de terminer une phase, lancer `npm run lint`, `npm run typecheck`, `npm test` et `npm run build`. Tester les parcours modifiés et versionner les migrations.
 - Tester les autorisations au niveau de PostgreSQL et des fonctions serveur. Utiliser des données synthétiques en test. Garder les secrets et sauvegardes métier hors du dépôt.
 - Afficher l’état réel des services. L’interface et les messages utilisateur sont en français.
+- Jusqu’à la phase 10, fournir des rapports courts et précis. Joindre au plus une capture représentative quand elle est pertinente. Préserver les contrôles de sécurité et les tests fonctionnels, et réutiliser le travail déjà validé.

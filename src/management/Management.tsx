@@ -4,47 +4,57 @@ import { Catalog } from './Catalog'
 import { Clients } from './Clients'
 import type { SaveClient } from './Clients'
 import { Subscriptions } from './Subscriptions'
+import { Expenses, Finance } from './Finance'
+import { Renewals } from './Renewals'
+import { overview } from './overview'
+import type { Overview } from './overview'
+import type { Expense, FinancialOperation, Payment, Renewal } from './finance'
 import { businessDate, message, rows, saveRow } from './data'
 import type { Client, Group, Period, Plan, Promotion, ReferencePrice, Service, Subscription } from './data'
 
-async function load(db: SupabaseClient, org: string) {
-  const [clients, services, groups, plans, promotions, prices, subscriptions, periods, settings] = await Promise.all([
+async function load(db: SupabaseClient, org: string, administrator: boolean) {
+  const [clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, settings] = await Promise.all([
     rows<Client>(db, 'clients', org), rows<Service>(db, 'services', org), rows<Group>(db, 'service_groups', org),
     rows<Plan>(db, 'service_plans', org), rows<Promotion>(db, 'promotions', org),
     rows<ReferencePrice>(db, 'service_reference_prices', org, 'service_id'),
     rows<Subscription>(db, 'subscriptions', org), rows<Period>(db, 'current_subscription_periods', org),
+    rows<Period>(db, 'subscription_periods', org), rows<Payment>(db, 'payments', org),
+    rows<Renewal>(db, 'renewals', org), administrator ? rows<Expense>(db, 'expenses', org) : Promise.resolve([]),
     db.from('settings').select('time_zone').eq('organization_id', org).single(),
   ])
   if (settings.error) throw settings.error
-  return { clients, services, groups, plans, promotions, prices, subscriptions, periods, timeZone: settings.data.time_zone as string, quotedAt: Date.now() }
+  return { clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, timeZone: settings.data.time_zone as string, quotedAt: Date.now() }
 }
 
-export function Management({ db, org, administrator, online }: {
-  db: SupabaseClient; org: string; administrator: boolean; online: boolean
+export function Management({ db, org, administrator, online, report }: {
+  db: SupabaseClient; org: string; administrator: boolean; online: boolean; report: (value: Overview | undefined) => void
 }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof load>>>()
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
+  const [renewing, setRenewing] = useState<string | null>(null)
   const locked = useRef(false)
 
   useEffect(() => {
     if (!online) return
     let active = true
-    void load(db, org).then(result => {
+    void load(db, org, administrator).then(result => {
       if (active) {
         setData(result)
+        report(overview(result, administrator))
         setError('')
       }
     }).catch(problem => {
       if (active) {
         setData(undefined)
+        report(undefined)
         setError(message(problem))
       }
     })
     return () => { active = false }
-  }, [db, org, online, reload])
+  }, [db, org, online, reload, administrator, report])
 
   async function mutate(work: () => Promise<unknown>) {
     if (locked.current || !navigator.onLine) return false
@@ -55,7 +65,9 @@ export function Management({ db, org, administrator, online }: {
     try {
       await work()
       persisted = true
-      setData(await load(db, org))
+      const refreshed = await load(db, org, administrator)
+      setData(refreshed)
+      report(overview(refreshed, administrator))
       setNotice('Modification enregistrée.')
       return true
     } catch (problem) {
@@ -75,7 +87,15 @@ export function Management({ db, org, administrator, online }: {
   </section>
 
   const saveClient: SaveClient = (values, existing) => mutate(() => saveRow(db, org, 'clients', values, existing))
-  const today = businessDate(data.timeZone)
+  const financialWrite = (operation: string, request_id: string, details: Record<string, unknown>) => mutate(async () => {
+    const { error: problem } = await db.rpc(operation, { target_org: org, request_id, details })
+    if (problem) throw problem
+  })
+  const correction: FinancialOperation | undefined = administrator
+    ? (request, details) => financialWrite('correct_financial_date', request, details)
+    : undefined
+  const today = businessDate(data.timeZone, data.quotedAt)
+  const stamp = new Date(data.quotedAt).toISOString()
 
   return <div className="business-area" id="donnees-metier">
     <div className="business-toolbar">
@@ -89,10 +109,16 @@ export function Management({ db, org, administrator, online }: {
       if (problem) throw problem
     })} archive={customer => mutate(() =>
       saveRow(db, org, 'clients', { archived_at: customer.archived_at ? null : new Date().toISOString() }, customer))} />
-    <Subscriptions {...data} today={today} busy={busy} saveClient={saveClient} save={values => mutate(async () => {
+    <Subscriptions {...data} onRenew={setRenewing} today={today} busy={busy} saveClient={saveClient} save={values => mutate(async () => {
       const { error: problem } = await db.rpc('save_subscription', { target_org: org, ...values })
       if (problem) throw problem
     })} />
+    <div className="business-actions"><a href="#paiements">Paiements</a><a href="#renouvellements">Renouvellements</a>
+      {administrator && <a href="#depenses">Dépenses</a>}</div>
+    <Finance data={{ ...data, periods: data.allPeriods }} payments={data.payments} stamp={stamp} busy={busy} write={(request, details) => financialWrite('record_payment', request, details)} correction={correction} />
+    <Renewals {...data} administrator={administrator} current={data.periods} periods={data.allPeriods}
+      selected={renewing} onSelect={setRenewing} today={today} stamp={stamp} busy={busy} write={(request, details) => financialWrite('renew_subscription', request, details)} correction={correction} />
+    {administrator && <Expenses {...data} periods={data.allPeriods} stamp={stamp} busy={busy} write={(request, details) => financialWrite('record_expense', request, details)} />}
     <Catalog {...data} administrator={administrator} busy={busy}
       save={(table, values, entry) => mutate(() => saveRow(db, org, table, values, entry))} />
   </div>

@@ -6,8 +6,8 @@ export type Service = { id: string; slug: string; name: string; description: str
 export type Group = { id: string; service_id: string; slug: string; name: string; license_type: string; distribution_authorized: boolean; available: boolean; updated_at: string }
 export type Plan = { id: string; group_id: string; name: string; duration_quantity: number; duration_unit: DurationUnit; price_xaf: number; available: boolean; updated_at: string }
 export type Promotion = { id: string; group_id: string; plan_id: string; price_xaf: number; starts_at: string; ends_at: string; enabled: boolean; updated_at: string }
-export type Subscription = { id: string; client_id: string; group_id: string; reference: string; administrative_status: 'open' | 'suspended' | 'cancelled'; notes: string | null; updated_at: string }
-export type Period = { subscription_id: string; plan_id: string | null; duration_quantity: number; duration_unit: DurationUnit; activation_date: string; expiration_date: string; normal_price_xaf: number; discount_xaf: number; final_price_xaf: number }
+export type Subscription = { id: string; client_id: string; group_id: string; reference: string; archived_at: string | null; administrative_status: 'open' | 'suspended' | 'cancelled'; notes: string | null; updated_at: string }
+export type Period = { id: string; updated_at: string; subscription_id: string; plan_id: string | null; duration_quantity: number; duration_unit: DurationUnit; activation_date: string; expiration_date: string; normal_price_xaf: number; discount_xaf: number; final_price_xaf: number }
 export type ReferencePrice = { service_id: string; duration_quantity: number; duration_unit: DurationUnit; price_xaf: number }
 
 export async function rows<T>(db: SupabaseClient, table: string, org: string, order = 'id'): Promise<T[]> {
@@ -38,11 +38,11 @@ export async function saveRow(
   }
 }
 
-export const money = (value: number) => new Intl.NumberFormat('fr-CM').format(value) + ' FCFA'
+export const money = (value: number | bigint) => new Intl.NumberFormat('fr-CM').format(value) + ' FCFA'
 export const unitLabels: Record<DurationUnit, string> = { day: 'jour(s)', week: 'semaine(s)', month: 'mois', year: 'année(s)' }
 
-export function businessDate(timeZone: string) {
-  const parts = new Intl.DateTimeFormat('fr', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date())
+export function businessDate(timeZone: string, instant = Date.now()) {
+  const parts = new Intl.DateTimeFormat('fr', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(instant)
   const part = (name: string) => parts.find(entry => entry.type === name)?.value
   return `${part('year')}-${part('month')}-${part('day')}`
 }

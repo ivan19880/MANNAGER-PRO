@@ -14,8 +14,8 @@ const statuses: Record<SubscriptionStatus, string> = {
 type Data = { clients: Client[]; groups: Group[]; services: Service[]; plans: Plan[]; promotions: Promotion[]; today: string; quotedAt: number; busy: boolean }
 type SaveSubscription = (values: Record<string, unknown>) => Promise<boolean>
 
-export function Subscriptions({ subscriptions, periods, save, saveClient, ...data }: Data & {
-  subscriptions: Subscription[]; periods: Period[]; save: SaveSubscription; saveClient: SaveClient
+export function Subscriptions({ subscriptions, periods, save, saveClient, onRenew, ...data }: Data & {
+  subscriptions: Subscription[]; periods: Period[]; save: SaveSubscription; saveClient: SaveClient; onRenew: (id: string) => void
 }) {
   const [editing, setEditing] = useState<string | null>(null)
   const [newClient, setNewClient] = useState(false)
@@ -60,12 +60,13 @@ export function Subscriptions({ subscriptions, periods, save, saveClient, ...dat
     </div>
     <div className="business-list">
       {filtered.length === 0 && <p>Aucun abonnement pour ces critères.</p>}
-      {filtered.map(({ subscription, current, client, group, computedStatus }) => <details key={subscription.id}>
+      {filtered.map(({ subscription, current, client, group, computedStatus }) => <details key={subscription.id} id={`abonnement-${subscription.reference}`}>
         <summary><strong>{client?.full_name ?? subscription.reference} · {group?.name}</strong><span className={`subscription-status ${computedStatus}`}>{statuses[computedStatus]} · {current.expiration_date}</span></summary>
         <div className="business-detail">
           <p>{subscription.reference} · Du {current.activation_date} au {current.expiration_date} · {money(current.final_price_xaf)}</p>
           {subscription.notes && <p className="business-notes">{subscription.notes}</p>}
           <div className="business-actions"><button type="button" onClick={() => setEditing(subscription.id)}>Modifier</button>
+            {subscription.administrative_status !== 'cancelled' && !subscription.archived_at && <a href="#renouvellements" onClick={() => onRenew(subscription.id)}>Renouveler</a>}
             {client && <a href={`https://wa.me/${(client.whatsapp_normalized ?? client.phone_normalized).slice(1)}`} target="_blank" rel="noreferrer">WhatsApp</a>}
           </div>
         </div>

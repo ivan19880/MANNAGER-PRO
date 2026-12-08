@@ -303,7 +303,7 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
   if (recovery) return <AuthPanel title="Choisir un nouveau mot de passe"><PasswordForm client={client} recovery onSaved={() => void signOut()} />{logout}<p role="status">{message}</p></AuthPanel>
 
   return (
-    <App management={online => <Management key={organization} db={client} org={organization} administrator={role === 'super_admin'} online={online} />} account={
+    <App management={(online, report) => <Management key={organization} db={client} org={organization} administrator={role === 'super_admin'} online={online} report={report} />} account={
       <div className="account-section">
         <p>{role === 'super_admin' ? 'Super administrateur' : 'Gestionnaire'} · {session.user.email}</p>
         <details><summary>Mot de passe et sécurité</summary>

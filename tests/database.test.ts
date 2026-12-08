@@ -29,7 +29,7 @@ before(async () => {
   `)
   const migration = new URL('../supabase/migrations/20261208213109_foundation.sql', import.meta.url)
   await db.exec(await readFile(migration, 'utf8'))
-  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208214348_subscription_management.sql']) {
+  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208214348_subscription_management.sql', '20261208215928_payments_and_renewals.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'))
   }
   const { rows } = await db.query<{ id: string }>("select id from public.organizations where slug = 'streaming-by-ivanovich'")
@@ -224,4 +224,104 @@ test('la corbeille exige un super administrateur et conserve la fiche', async ()
   const restored = (await db.query<{ updated_at: string }>('select updated_at::text from public.clients where id=$1 and deleted_at is not null', [id])).rows[0]!
   await asUser(admin, () => db.query(call, [organization, id, false, restored.updated_at]), 'aal2')
   assert.equal((await db.query('select id from public.clients where id=$1 and deleted_at is null and archived_at is not null', [id])).rows.length, 1)
+})
+
+test('paiements, remboursements et dépenses préservent les montants et les permissions', async () => {
+  const { rows } = await db.query<{ id: string; subscription_id: string }>(
+    'select id, subscription_id from public.subscription_periods where final_price_xaf=1400 limit 1',
+  )
+  const period = rows[0]!
+  const call = 'select public.record_payment($1,$2,$3) as id'
+  const pending = {
+    subscription_id: period.subscription_id, period_id: period.id, status: 'pending',
+    method: 'orange_money', amount_xaf: 400, occurred_at: '2028-01-31T09:20:00+01:00',
+  }
+  const request = crypto.randomUUID()
+  await asUser(outsider, () => assert.rejects(db.query(call, [organization, request, pending]), { code: '42501' }))
+  await asUser(manager, async () => {
+    const recorded = (await db.query<{ id: string }>(call, [organization, request, pending])).rows[0]!.id
+    assert.equal((await db.query<{ id: string }>(call, [organization, request, pending])).rows[0]!.id, recorded)
+    await assert.rejects(db.query(call, [organization, request, { ...pending, amount_xaf: 401 }]), { code: '23505' })
+    const collected = { ...pending, status: 'partially_paid', payment_id: recorded, transaction_reference: 'MoMo-501' }
+    assert.equal((await db.query<{ id: string }>(call, [organization, crypto.randomUUID(), collected])).rows[0]!.id, recorded)
+    await assert.rejects(db.query(call, [organization, crypto.randomUUID(), { ...collected, payment_id: null, transaction_reference: 'momo-501' }]), { code: '23505' })
+    await assert.rejects(db.query(call, [organization, crypto.randomUUID(), { ...pending, status: 'paid', amount_xaf: 999 }]), { code: '22023' })
+    await db.query(call, [organization, crypto.randomUUID(), { ...pending, status: 'paid', amount_xaf: 1000 }])
+    await db.query(call, [organization, crypto.randomUUID(), { ...pending, status: 'refunded', amount_xaf: 100, payment_id: recorded }])
+    await assert.rejects(db.query(call, [organization, crypto.randomUUID(), { ...pending, status: 'refunded', amount_xaf: 301, payment_id: recorded }]), { code: '22023' })
+    const { rows } = await db.query<{ amount: number }>(`select sum(case when status='refunded' then -amount_xaf else amount_xaf end)::integer as amount
+      from public.payments where period_id=$1 and status in ('paid','partially_paid','refunded')`, [period.id])
+    assert.equal(rows[0]?.amount, 1300)
+    await assert.rejects(db.query("update public.payments set amount_xaf=1"), { code: '42501' })
+  })
+  const expense = { period_id: period.id, description: 'Coût fournisseur', amount_xaf: 250, occurred_at: '2028-01-31T08:31:00Z' }
+  const expenseCall = 'select public.record_expense($1,$2,$3) as id'
+  await asUser(manager, () => assert.rejects(db.query(expenseCall, [organization, crypto.randomUUID(), expense]), { code: '42501' }))
+  await asUser(admin, async () => {
+    await db.query(expenseCall, [organization, crypto.randomUUID(), expense])
+    await assert.rejects(db.query(expenseCall, [organization, crypto.randomUUID(), expense]), { code: '23505' })
+    assert.equal((await db.query('select * from public.expenses')).rows.length, 1)
+  }, 'aal2')
+  await asUser(manager, async () => assert.equal((await db.query('select * from public.expenses')).rows.length, 0))
+  await asUser(otherAdmin, async () => assert.equal((await db.query('select * from public.payments')).rows.length, 0))
+})
+
+test('renouvellement transactionnel avant et après expiration et rejet d’un doublon concurrent', async () => {
+  const current = (await db.query<{ id: string; subscription_id: string; plan_id: string; change: string }>(
+    "select id,subscription_id,plan_id,updated_at::text as change from public.current_subscription_periods where expiration_date='2028-03-07'",
+  )).rows[0]!
+  const call = 'select public.renew_subscription($1,$2,$3) as id'
+  const request = crypto.randomUUID()
+  const renewal = {
+    subscription_id: current.subscription_id, previous_period_id: current.id, previous_updated_at: current.change,
+    plan_id: current.plan_id, duration_quantity: 1, duration_unit: 'month', reactivation_date: '2028-03-01',
+    renewed_at: '2028-03-01T10:00:00+01:00', quoted_price: 1500,
+    payment: { status: 'paid', method: 'cash', amount_xaf: 1500, occurred_at: '2028-03-01T10:01:00+01:00' },
+  }
+
+  await asUser(manager, async () => {
+    const failed = { ...renewal, payment: { ...renewal.payment, amount_xaf: 1499 } }
+    await assert.rejects(db.query(call, [organization, crypto.randomUUID(), failed]), { code: '22023' })
+    await assert.rejects(db.query(call, [organization, crypto.randomUUID(), { ...renewal, cost_xaf: 100 }]), { code: '42501' })
+    assert.equal((await db.query('select id from public.renewals')).rows.length, 0)
+    assert.equal((await db.query('select id from public.subscription_periods where subscription_id=$1', [current.subscription_id])).rows.length, 1)
+
+    const first = (await db.query<{ id: string }>(call, [organization, request, renewal])).rows[0]!.id
+    assert.equal((await db.query<{ id: string }>(call, [organization, request, renewal])).rows[0]!.id, first)
+    await assert.rejects(db.query(call, [organization, crypto.randomUUID(), renewal]), { code: '40001' })
+    const { rows } = await db.query<{ id: string; activation: string; expiry: string; change: string }>(
+      'select id, activation_date::text as activation, expiration_date::text as expiry, updated_at::text as change from public.current_subscription_periods where subscription_id=$1',
+      [current.subscription_id],
+    )
+    assert.equal(rows[0]?.activation, '2028-03-07')
+    assert.equal(rows[0]?.expiry, '2028-04-07')
+    assert.equal((await db.query('select * from public.payments where period_id=$1', [rows[0]?.id])).rows.length, 1)
+    assert.equal((await db.query('select * from public.subscription_periods where id=$1 and expiration_date=$2', [current.id, '2028-03-07'])).rows.length, 1)
+
+    const after = { ...renewal, previous_period_id: rows[0]?.id, previous_updated_at: rows[0]?.change,
+      reactivation_date: '2028-05-31', renewed_at: '2028-05-31T09:00:00+01:00', payment: null }
+    await db.query(call, [organization, crypto.randomUUID(), after])
+    const latest = (await db.query<{ activation: string; expiry: string }>(
+      'select activation_date::text as activation, expiration_date::text as expiry from public.current_subscription_periods where subscription_id=$1',
+      [current.subscription_id],
+    )).rows[0]!
+    assert.deepEqual(latest, { activation: '2028-05-31', expiry: '2028-06-30' })
+  })
+})
+
+test('les corrections de dates sont réservées au super administrateur et tracées', async () => {
+  const { rows } = await db.query<{ id: string; occurred_at: string }>(
+    "select id, occurred_at::text from public.payments where transaction_reference='MoMo-501'",
+  )
+  const payment = rows[0]!
+  const edit = { kind: 'payment', id: payment.id, previous_at: payment.occurred_at, occurred_at: '2028-01-31T09:10:00+01:00' }
+  const call = 'select public.correct_financial_date($1,$2,$3)'
+  await asUser(manager, () => assert.rejects(db.query(call, [organization, crypto.randomUUID(), edit]), { code: '42501' }))
+  await asUser(admin, async () => {
+    await assert.rejects(db.query(call, [organization, crypto.randomUUID(), { ...edit, occurred_at: '2028-01-31T10:00:00+01:00' }]), { code: '22023' })
+    await db.query(call, [organization, crypto.randomUUID(), edit])
+    await assert.rejects(db.query(call, [organization, crypto.randomUUID(), edit]), { code: '40001' })
+  }, 'aal2')
+  const changes = await db.query('select * from private.financial_date_changes where event_id=$1', [payment.id])
+  assert.equal(changes.rows.length, 1)
 })

@@ -2,7 +2,7 @@
 
 Application privée de gestion des abonnements numériques de Streaming by Ivanovich. Français, FCFA (XAF), fuseau initial `Africa/Douala`.
 
-**Phase 3** · Écrans de gestion des clients, du catalogue et des abonnements, avec authentification Supabase. Sans configuration Supabase, l’application affiche le socle local. Les paiements, renouvellements et notifications seront activés dans les phases suivantes.
+**Phase 4** · Clients, catalogue, abonnements, paiements et renouvellements avec authentification Supabase. Sans configuration Supabase, l’application affiche le socle local. Les rappels automatiques et notifications sont prévus dans les phases suivantes.
 
 ## Démarrage local
 
@@ -30,3 +30,4 @@ npm run cloudflare:check
 - [Préparation de Supabase, Cloudflare et Web Push](docs/deploiement.md)
 - [Phase 2 : configuration Supabase et premier administrateur](docs/supabase.md)
 - [Phase 3 : clients, catalogue et abonnements](docs/gestion.md)
+- [Phase 4 : paiements, renouvellements et dépenses](docs/finances.md)

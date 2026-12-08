@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Client, Subscription, Period } from './data'
 import { money } from './data'
+import { doualaInput, netAmount, paymentStatuses } from './finance'
+import type { Payment, Renewal } from './finance'
 import { Phone, Plus } from 'lucide-react'
 
 export type ClientValues = { full_name: string; phone: string; whatsapp: string | null; email: string | null; country: string; notes: string | null }
@@ -29,8 +31,8 @@ export function ClientForm({ existing, save, close, busy }: { existing?: Client;
   </form>
 }
 
-export function Clients({ clients, subscriptions, periods, save, archive, trash, busy, administrator }: {
-  clients: Client[]; subscriptions: Subscription[]; periods: Period[]; save: SaveClient
+export function Clients({ clients, subscriptions, periods, payments, renewals, save, archive, trash, busy, administrator }: {
+  clients: Client[]; subscriptions: Subscription[]; periods: Period[]; payments: Payment[]; renewals: Renewal[]; save: SaveClient
   archive: (client: Client) => Promise<boolean>; trash: (client: Client) => Promise<boolean>; busy: boolean; administrator: boolean
 }) {
   const [search, setSearch] = useState('')
@@ -53,6 +55,10 @@ export function Clients({ clients, subscriptions, periods, save, archive, trash,
       {filtered.length === 0 && <p>Aucun client pour ces critères.</p>}
       {filtered.map(customer => {
         const related = subscriptions.filter(subscription => subscription.client_id === customer.id)
+        const ids = new Set(related.map(item => item.id))
+        const history = payments.filter(item => ids.has(item.subscription_id)).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
+        const renewalsNumber = renewals.filter(item => ids.has(item.subscription_id)).length
+        const total = history.reduce((sum, item) => sum + netAmount(item), 0n)
         return <details key={customer.id} open={editing === customer.id || undefined}>
           <summary><strong>{customer.full_name}</strong><span>{customer.reference} · {customer.phone_normalized}</span></summary>
           <div className="business-detail">
@@ -62,6 +68,12 @@ export function Clients({ clients, subscriptions, periods, save, archive, trash,
               const period = periods.find(entry => entry.subscription_id === subscription.id)
               return <li key={subscription.id}>{subscription.reference}{period && ` · jusqu’au ${period.expiration_date} · ${money(period.final_price_xaf)}`}</li>
             })}</ul>
+            <p>Total encaissé : {money(total)} · {renewalsNumber} renouvellement(s)</p>
+            {history.length > 0 && <details><summary>Historique des paiements</summary>
+              <ul className="business-detail">{history.map(item => <li key={item.id}>
+                {item.reference} · {doualaInput(item.occurred_at).replace('T', ' ')} · {paymentStatuses[item.status]} · {money(item.amount_xaf)}
+              </li>)}</ul>
+            </details>}
             <div className="business-actions">
               {!customer.deleted_at && <><button type="button" onClick={() => setEditing(customer.id)}>Modifier</button>
               <button type="button" onClick={() => setConfirm({ id: customer.id, action: 'archive' })}>{customer.archived_at ? 'Désarchiver' : 'Archiver'}</button></>}
