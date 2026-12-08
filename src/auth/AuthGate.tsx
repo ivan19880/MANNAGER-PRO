@@ -1,0 +1,322 @@
+import { useEffect, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import { ShieldCheck } from 'lucide-react'
+import { App } from '../App'
+import { supabase } from './supabase'
+
+type Access = 'checking' | 'allowed' | 'denied' | 'mfa' | 'error'
+type Role = 'super_admin' | 'manager'
+
+function AuthPanel({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <main className="auth-page">
+      <section className="panel auth-panel">
+        <img src="/streaming-by-ivanovich.png" width="660" height="220" alt="Streaming by Ivanovich" />
+        <div className="metric-icon blue"><ShieldCheck size={20} aria-hidden="true" /></div>
+        <h1>{title}</h1>
+        {children}
+      </section>
+    </main>
+  )
+}
+
+function Credentials({ client, initialMessage }: { client: SupabaseClient; initialMessage: string }) {
+  const [reset, setReset] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState(initialMessage)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setMessage('')
+    const fields = new FormData(event.currentTarget)
+    const email = String(fields.get('email')).trim()
+    try {
+      if (reset) {
+        const redirectTo = new URL('/', window.location.origin)
+        redirectTo.searchParams.set('recovery', '1')
+        const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo: redirectTo.href })
+        setMessage(error?.status === 429
+          ? 'Trop de demandes. Réessayez plus tard.'
+          : 'Si ce compte existe, un lien de récupération lui sera envoyé.')
+      } else {
+        const { error } = await client.auth.signInWithPassword({ email, password: String(fields.get('password')) })
+        if (error) setMessage(error.status === 429 ? 'Trop de tentatives. Réessayez plus tard.' : 'Connexion impossible. Vérifiez vos identifiants et votre connexion.')
+      }
+    } catch {
+      setMessage('Le service de connexion est indisponible. Réessayez.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AuthPanel title={reset ? 'Réinitialiser le mot de passe' : 'Connexion administrateur'}>
+      <form className="auth-form" onSubmit={submit}>
+        <label>Adresse e-mail<input name="email" type="email" autoComplete="username" required /></label>
+        {!reset && <label>Mot de passe<input name="password" type="password" autoComplete="current-password" required /></label>}
+        <button disabled={busy}>{busy ? 'Veuillez patienter…' : reset ? 'Envoyer le lien' : 'Se connecter'}</button>
+      </form>
+      <p role="status">{message}</p>
+      <button className="text-button" disabled={busy} onClick={() => { setReset(!reset); setMessage('') }}>
+        {reset ? 'Retour à la connexion' : 'Mot de passe oublié'}
+      </button>
+    </AuthPanel>
+  )
+}
+
+function FactorForm({ client, onVerified, enroll }: {
+  client: SupabaseClient
+  onVerified: () => void
+  enroll?: boolean
+}) {
+  const [factor, setFactor] = useState<{ id: string; secret: string }>()
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+
+  async function startEnrollment() {
+    setBusy(true)
+    setMessage('')
+    try {
+      const { data, error } = await client.auth.mfa.enroll({ factorType: 'totp', issuer: 'Ivanovich Subscription Manager' })
+      if (error) throw error
+      setFactor({ id: data.id, secret: data.totp.secret })
+    } catch {
+      setMessage('Impossible de démarrer la configuration du second facteur.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function verify(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setMessage('')
+    const code = String(new FormData(event.currentTarget).get('code'))
+    try {
+      const factors = factor ? null : await client.auth.mfa.listFactors()
+      const factorId = factor?.id ?? factors?.data?.totp[0]?.id
+      if (!factorId) throw new Error('Facteur indisponible.')
+      const { error } = await client.auth.mfa.challengeAndVerify({ factorId, code })
+      if (error) throw error
+      setFactor(undefined)
+      onVerified()
+    } catch {
+      setMessage('Vérification impossible. Contrôlez le code puis réessayez.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="account-section">
+      {enroll && !factor
+        ? <button type="button" disabled={busy} onClick={() => void startEnrollment()}>Configurer le second facteur</button>
+        : <>
+          {factor && <p>Ajoutez cette clé dans votre application d’authentification, puis saisissez le code généré. <code>{factor.secret}</code></p>}
+          <form className="auth-form" onSubmit={verify}>
+            <label>Code de vérification<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
+            <button disabled={busy}>Vérifier le code</button>
+          </form>
+        </>}
+      <p role="status">{message}</p>
+    </div>
+  )
+}
+
+function PasswordForm({ client, onSaved, recovery }: {
+  client: SupabaseClient
+  onSaved: () => void
+  recovery: boolean
+}) {
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [codeRequired, setCodeRequired] = useState(false)
+
+  async function requestCode() {
+    setBusy(true)
+    try {
+      const { error } = await client.auth.reauthenticate()
+      setMessage(error ? 'Impossible d’envoyer le code.' : 'Un code de confirmation a été demandé par e-mail.')
+    } catch {
+      setMessage('Le service de connexion est indisponible.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const fields = new FormData(form)
+    const password = String(fields.get('new-password'))
+    if (password !== fields.get('confirm-password')) {
+      setMessage('Les mots de passe doivent correspondre.')
+      return
+    }
+    setBusy(true)
+    setMessage('')
+    try {
+      const { error } = await client.auth.updateUser({
+        password,
+        nonce: String(fields.get('code') ?? '') || undefined,
+      })
+      if (error?.code === 'reauthentication_needed' || error?.code === 'reauthentication_not_valid') {
+        setCodeRequired(true)
+        setMessage('Confirmez votre identité avec un code envoyé par e-mail.')
+      } else if (error) {
+        setMessage('Modification impossible. Vérifiez le mot de passe et le code éventuel.')
+      } else {
+        form.reset()
+        setCodeRequired(false)
+        setMessage('Mot de passe modifié.')
+        onSaved()
+      }
+    } catch {
+      setMessage('Le service de connexion est indisponible.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <form className="auth-form" onSubmit={submit}>
+        <label>Nouveau mot de passe<input type="password" name="new-password" autoComplete="new-password" minLength={12} required /></label>
+        <label>Confirmer le mot de passe<input type="password" name="confirm-password" autoComplete="new-password" minLength={12} required /></label>
+        {codeRequired && <label>Code reçu par e-mail<input name="code" inputMode="numeric" autoComplete="one-time-code" required /></label>}
+        <button disabled={busy}>{recovery ? 'Enregistrer et revenir à la connexion' : 'Changer le mot de passe'}</button>
+      </form>
+      {codeRequired && <button type="button" className="text-button" disabled={busy} onClick={() => void requestCode()}>Demander un code</button>}
+      <p role="status">{message}</p>
+    </>
+  )
+}
+
+function getRecoveryRequest(client: SupabaseClient) {
+  const callback = new URL(window.location.href)
+  if (callback.searchParams.get('recovery') !== '1') return null
+  const code = callback.searchParams.get('code')
+  for (const key of ['code', 'recovery', 'error', 'error_code', 'error_description']) {
+    callback.searchParams.delete(key)
+  }
+  window.history.replaceState(null, '', callback)
+  if (!code) return Promise.resolve(false)
+  let recoveryEvent = false
+  const { data } = client.auth.onAuthStateChange(event => {
+    if (event === 'PASSWORD_RECOVERY') recoveryEvent = true
+  })
+  return client.auth.exchangeCodeForSession(code)
+    .then(({ error }) => !error && recoveryEvent)
+    .catch(() => false)
+    .finally(() => data.subscription.unsubscribe())
+}
+
+const recoveryRequest = supabase ? getRecoveryRequest(supabase) : null
+
+function ConnectedApp({ client }: { client: SupabaseClient }) {
+  const [session, setSession] = useState<Session | null>()
+  const [verified, setVerified] = useState<{ token: string; access: Access; role?: Role; mfaConfigured?: boolean }>()
+  const [recovery, setRecovery] = useState(Boolean(recoveryRequest))
+  const [recoveryPending, setRecoveryPending] = useState(Boolean(recoveryRequest))
+  const [message, setMessage] = useState('')
+  const [retry, setRetry] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    const { data } = client.auth.onAuthStateChange((_event, current) => {
+      if (active) setSession(current)
+    })
+    void recoveryRequest?.then(valid => {
+      if (!active) return
+      setRecovery(valid)
+      setRecoveryPending(false)
+      if (!valid) setMessage('Le lien de récupération est invalide, expiré ou a été ouvert dans un autre navigateur.')
+    })
+    return () => { active = false; data.subscription.unsubscribe() }
+  }, [client])
+
+  useEffect(() => {
+    if (!session) return
+    let active = true
+    const token = session.access_token
+    async function verifyAccess() {
+      try {
+        const { data: user, error: identityError } = await client.auth.getUser()
+        if (identityError || !user.user) throw identityError ?? new Error('Session invalide.')
+        const { data: assurance, error: mfaError } = await client.auth.mfa.getAuthenticatorAssuranceLevel()
+        if (mfaError || !assurance) throw mfaError ?? new Error('Facteur indisponible.')
+        if (!active) return
+        if (assurance.nextLevel === 'aal2' && assurance.currentLevel !== 'aal2') {
+          setVerified({ token, access: 'mfa' })
+          return
+        }
+        const { data, error } = await client.from('memberships').select('role').eq('active', true).limit(20)
+        if (error) throw error
+        if (!active) return
+        const roles = data.map(member => member.role)
+        const resolvedRole = roles.includes('super_admin') ? 'super_admin' : roles.includes('manager') ? 'manager' : undefined
+        setVerified({ token, access: resolvedRole ? 'allowed' : 'denied', role: resolvedRole, mfaConfigured: assurance.nextLevel === 'aal2' })
+      } catch {
+        if (active) setVerified({ token, access: 'error' })
+      }
+    }
+    void verifyAccess()
+    return () => { active = false }
+  }, [session, client, retry])
+
+  async function signOut() {
+    setMessage('')
+    try {
+      const { error } = await client.auth.signOut({ scope: 'local' })
+      if (error) throw error
+      setRecovery(false)
+      setVerified(undefined)
+      setSession(null)
+    } catch {
+      setMessage('Déconnexion impossible. Vérifiez la connexion et réessayez.')
+    }
+  }
+
+  const authorization = verified && verified.token === session?.access_token ? verified : undefined
+  const { access = 'checking', role, mfaConfigured } = authorization ?? {}
+  const logout = <button className="text-button" onClick={() => void signOut()}>Se déconnecter</button>
+  if (session === undefined || recoveryPending) return <AuthPanel title="Vérification de la session"><p role="status">Chargement…</p></AuthPanel>
+  if (!session) return <Credentials client={client} initialMessage={message} />
+  if (access === 'mfa') {
+    return <AuthPanel title="Double authentification"><FactorForm client={client} onVerified={() => setRetry(n => n + 1)} />{logout}<p role="status">{message}</p></AuthPanel>
+  }
+  if (access !== 'allowed' || !role) {
+    const title = access === 'denied' ? 'Accès non autorisé' : access === 'error' ? 'Accès indisponible' : 'Vérification des droits'
+    return (
+      <AuthPanel title={title}>
+        {access === 'denied' && <p>Ce compte ne dispose d’aucune autorisation active.</p>}
+        {access === 'error' && <button className="text-button" onClick={() => setRetry(n => n + 1)}>Réessayer</button>}
+        {logout}
+        <p role="status">{message}</p>
+      </AuthPanel>
+    )
+  }
+  if (recovery) return <AuthPanel title="Choisir un nouveau mot de passe"><PasswordForm client={client} recovery onSaved={() => void signOut()} />{logout}<p role="status">{message}</p></AuthPanel>
+
+  return (
+    <App account={
+      <div className="account-section">
+        <p>{role === 'super_admin' ? 'Super administrateur' : 'Gestionnaire'} · {session.user.email}</p>
+        <details><summary>Mot de passe et sécurité</summary>
+          <PasswordForm client={client} recovery={false} onSaved={() => {}} />
+          {mfaConfigured
+            ? <p>Double authentification activée.</p>
+            : <FactorForm client={client} enroll onVerified={() => setRetry(n => n + 1)} />}
+        </details>
+        {logout}
+        <p role="status">{message}</p>
+      </div>
+    } />
+  )
+}
+
+export function AuthGate() {
+  return supabase ? <ConnectedApp client={supabase} /> : <App />
+}

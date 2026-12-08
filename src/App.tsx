@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import type { ReactNode } from 'react'
 import { Activity, ArrowUpRight, Bell, CalendarDays, ChartNoAxesCombined, CircleHelp, Clock, CreditCard, Database, LayoutDashboard, ListFilter, Settings, ShieldCheck, Users, Wallet, WifiOff } from 'lucide-react'
 
 const navigation = [
@@ -24,7 +25,7 @@ function subscribeToNetwork(callback: () => void) {
   }
 }
 
-export function App() {
+export function App({ account }: { account?: ReactNode }) {
   const online = useSyncExternalStore(subscribeToNetwork, () => navigator.onLine)
 
   return (
@@ -40,7 +41,7 @@ export function App() {
             <a key={href} href={href}><Icon size={19} aria-hidden="true" /><span>{label}</span></a>
           ))}
         </nav>
-        <div className="sidebar-footer"><ShieldCheck size={19} aria-hidden="true" /><div>Environnement local<small>V2.0 · Phase 1</small></div></div>
+        <div className="sidebar-footer"><ShieldCheck size={19} aria-hidden="true" /><div>{account ? 'Espace privé' : 'Environnement local'}<small>V2.0 · Phase 2</small></div></div>
       </aside>
       <div className="workspace">
         <header className="topbar">
@@ -50,7 +51,7 @@ export function App() {
           <span className="topbar-name">Ivanovich Subscription Manager</span>
           <span className="connection" role="status">
             {online ? <span className="status-dot" /> : <WifiOff size={15} aria-hidden="true" />}
-            {online ? 'Configuration requise' : 'Hors ligne'}
+            {online ? account ? 'Session active' : 'Configuration requise' : 'Hors ligne'}
           </span>
         </header>
         <main id="tableau-de-bord" tabIndex={-1}>
@@ -94,8 +95,8 @@ export function App() {
           <section className="panel setup" id="configuration">
             <div className="metric-icon orange"><CircleHelp size={21} aria-hidden="true" /></div>
             <div>
-              <h2>Configuration de l’application</h2>
-              <p>Phase 1 · Interface locale. L’accès administrateur sera activé avec le projet Supabase dédié.</p>
+              <h2>{account ? 'Compte et sécurité' : 'Configuration de l’application'}</h2>
+              {account ?? <p>Interface locale. L’accès administrateur nécessite le projet Supabase dédié.</p>}
             </div>
             <a href="https://github.com/ivan19880/ivanovich-subscription-manager#readme" target="_blank" rel="noreferrer">Documentation <ArrowUpRight size={16} aria-hidden="true" /></a>
           </section>
