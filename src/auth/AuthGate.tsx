@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { ShieldCheck } from 'lucide-react'
 import { App } from '../App'
+import { Management } from '../management/Management'
 import { supabase } from './supabase'
 
 type Access = 'checking' | 'allowed' | 'denied' | 'mfa' | 'error'
@@ -217,7 +218,7 @@ const recoveryRequest = supabase ? getRecoveryRequest(supabase) : null
 
 function ConnectedApp({ client }: { client: SupabaseClient }) {
   const [session, setSession] = useState<Session | null>()
-  const [verified, setVerified] = useState<{ token: string; access: Access; role?: Role; mfaConfigured?: boolean }>()
+  const [verified, setVerified] = useState<{ token: string; access: Access; role?: Role; organization?: string; mfaConfigured?: boolean }>()
   const [recovery, setRecovery] = useState(Boolean(recoveryRequest))
   const [recoveryPending, setRecoveryPending] = useState(Boolean(recoveryRequest))
   const [message, setMessage] = useState('')
@@ -252,12 +253,13 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
           setVerified({ token, access: 'mfa' })
           return
         }
-        const { data, error } = await client.from('memberships').select('role').eq('active', true).limit(20)
+        const { data, error } = await client.from('memberships').select('role, organization_id, organizations!inner(slug)')
+          .eq('active', true).eq('organizations.slug', 'streaming-by-ivanovich').maybeSingle()
         if (error) throw error
         if (!active) return
-        const roles = data.map(member => member.role)
-        const resolvedRole = roles.includes('super_admin') ? 'super_admin' : roles.includes('manager') ? 'manager' : undefined
-        setVerified({ token, access: resolvedRole ? 'allowed' : 'denied', role: resolvedRole, mfaConfigured: assurance.nextLevel === 'aal2' })
+        const resolvedRole = data?.role === 'super_admin' || data?.role === 'manager' ? data.role : undefined
+        setVerified({ token, access: resolvedRole ? 'allowed' : 'denied', role: resolvedRole,
+          organization: data?.organization_id, mfaConfigured: assurance.nextLevel === 'aal2' })
       } catch {
         if (active) setVerified({ token, access: 'error' })
       }
@@ -280,14 +282,14 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
   }
 
   const authorization = verified && verified.token === session?.access_token ? verified : undefined
-  const { access = 'checking', role, mfaConfigured } = authorization ?? {}
+  const { access = 'checking', role, organization, mfaConfigured } = authorization ?? {}
   const logout = <button className="text-button" onClick={() => void signOut()}>Se déconnecter</button>
   if (session === undefined || recoveryPending) return <AuthPanel title="Vérification de la session"><p role="status">Chargement…</p></AuthPanel>
   if (!session) return <Credentials client={client} initialMessage={message} />
   if (access === 'mfa') {
     return <AuthPanel title="Double authentification"><FactorForm client={client} onVerified={() => setRetry(n => n + 1)} />{logout}<p role="status">{message}</p></AuthPanel>
   }
-  if (access !== 'allowed' || !role) {
+  if (access !== 'allowed' || !role || !organization) {
     const title = access === 'denied' ? 'Accès non autorisé' : access === 'error' ? 'Accès indisponible' : 'Vérification des droits'
     return (
       <AuthPanel title={title}>
@@ -301,7 +303,7 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
   if (recovery) return <AuthPanel title="Choisir un nouveau mot de passe"><PasswordForm client={client} recovery onSaved={() => void signOut()} />{logout}<p role="status">{message}</p></AuthPanel>
 
   return (
-    <App account={
+    <App management={online => <Management key={organization} db={client} org={organization} administrator={role === 'super_admin'} online={online} />} account={
       <div className="account-section">
         <p>{role === 'super_admin' ? 'Super administrateur' : 'Gestionnaire'} · {session.user.email}</p>
         <details><summary>Mot de passe et sécurité</summary>
