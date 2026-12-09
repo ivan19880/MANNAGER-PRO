@@ -29,8 +29,18 @@ Deno.serve(async (req) => {
   if (identityError || !identity.user) return json({ error: 'Session invalide.' }, 401)
   const { data: owner, error: ownerError } = await caller.rpc('is_platform_owner')
   if (ownerError || owner !== true) return json({ error: 'Accès réservé au propriétaire.' }, 403)
-  let input: { name?: unknown; email?: unknown; phone?: unknown }
+  let input: { name?: unknown; email?: unknown; phone?: unknown; invitation?: unknown }
   try { input = await req.json() } catch { return json({ error: 'Demande invalide.' }, 400) }
+  if (typeof input?.invitation === 'string' && /^[a-f0-9-]{36}$/i.test(input.invitation)) {
+    const { data: renewed, error } = await caller.rpc('reopen_admin_invitation', { invitation: input.invitation })
+    if (error || !renewed?.account) return json({ error: 'Invitation non renouvelable.' }, 409)
+    const type = renewed.confirmed ? 'magiclink' : 'invite'
+    const { data, error: linkError } = await admin.auth.admin.generateLink({ type, email: renewed.email })
+    if (linkError || data.user?.id !== renewed.account || !data.properties?.hashed_token) return json({ error: 'Lien non généré.' }, 502)
+    const link = new URL(origin + '/')
+    link.hash = 'invitation=' + encodeURIComponent(data.properties.hashed_token) + '&type=' + type
+    return json({ link: link.href })
+  }
   if (!input || typeof input.name !== 'string' || typeof input.email !== 'string' ||
       (input.phone != null && typeof input.phone !== 'string') ||
       input.name.length > 150 || input.email.length > 254 || (typeof input.phone === 'string' && input.phone.length > 40)) {
