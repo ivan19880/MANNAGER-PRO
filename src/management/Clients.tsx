@@ -5,7 +5,8 @@ import { doualaDateTime } from '../domain/exact-times'
 import { money } from './data'
 import { doualaInput, netAmount, paymentStatuses } from './finance'
 import type { Payment, Renewal } from './finance'
-import { Phone, Plus } from 'lucide-react'
+import { Phone } from 'lucide-react'
+import { Filters, RecordLink } from '../Interface'
 
 export type ClientValues = { full_name: string; phone: string; whatsapp: string | null; email: string | null; country: string; notes: string | null }
 export type SaveClient = (values: ClientValues, existing?: Client) => Promise<boolean>
@@ -32,26 +33,29 @@ export function ClientForm({ existing, save, close, busy }: { existing?: Client;
   </form>
 }
 
-export function Clients({ clients, subscriptions, periods, payments, renewals, save, archive, trash, busy, administrator }: {
+export function Clients({ clients, subscriptions, periods, payments, renewals, save, archive, trash, busy, administrator, route, selection }: {
   clients: Client[]; subscriptions: Subscription[]; periods: Period[]; payments: Payment[]; renewals: Renewal[]; save: SaveClient
-  archive: (client: Client) => Promise<boolean>; trash: (client: Client) => Promise<boolean>; busy: boolean; administrator: boolean
+  archive: (client: Client) => Promise<boolean>; trash: (client: Client) => Promise<boolean>; busy: boolean; administrator: boolean; route: string; selection?: Set<string>
 }) {
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState('active')
+  const [filter, setFilter] = useState(route === 'corbeille' ? 'trash' : route === 'clients-archives' ? 'archive' : route === 'tous-clients' ? 'all' : 'active')
   const [editing, setEditing] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<{ id: string; action: 'archive' | 'trash' } | null>(null)
   const query = search.trim().toLocaleLowerCase('fr')
-  const filtered = clients.filter(c => (filter === 'trash' ? Boolean(c.deleted_at) : !c.deleted_at && (filter === 'all' || Boolean(c.archived_at) === (filter === 'archive')))
+  const detail = route.startsWith('client-IVN-')
+  if (route === 'nouveau-client') return <><h1>Nouveau client</h1><ClientForm save={save} close={() => { location.hash = 'clients' }} busy={busy} /></>
+  const filtered = detail ? clients.filter(c => route === `client-${c.reference}`) : clients.filter(c => (!selection || selection.has(c.id)) && (filter === 'trash' ? Boolean(c.deleted_at) : !c.deleted_at && (filter === 'all' || Boolean(c.archived_at) === (filter === 'archive')))
     && [c.full_name, c.reference, c.phone_normalized, c.email].some(value => value?.toLocaleLowerCase('fr').includes(query)))
 
   return <section id="clients" className="panel business-panel">
-    <div className="business-heading"><h2>Clients <span>{clients.filter(c => !c.archived_at && !c.deleted_at).length}</span></h2>
-      <button className="primary" type="button" onClick={() => setEditing('new')}><Plus size={16} /> Nouveau client</button></div>
-    {editing === 'new' && <ClientForm save={save} close={() => setEditing(null)} busy={busy} />}
-    <div className="business-filters">
-      <label>Rechercher un client<input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
-      <label>État<select value={filter} onChange={event => setFilter(event.target.value)}><option value="active">Actifs</option><option value="archive">Archivés</option><option value="all">Tous</option>{administrator && <option value="trash">Corbeille</option>}</select></label>
-    </div>
+    <h1>{detail ? 'Fiche client' : ({
+      'nouveaux-clients': 'Nouveaux clients', 'clients-a-relancer': 'Clients à relancer', 'clients-contactes': 'Clients contactés',
+      'clients-archives': 'Clients archivés', corbeille: 'Corbeille',
+    } as Record<string, string>)[route] ?? 'Tous les clients'}</h1>
+    {!detail && <div className="search-row">
+      <input type="search" aria-label="Rechercher un client" placeholder="Rechercher un client…" value={search} onChange={event => setSearch(event.target.value)} />
+      {!selection && <Filters><label>État<select value={filter} onChange={event => setFilter(event.target.value)}><option value="active">Actifs</option><option value="archive">Archivés</option><option value="all">Tous</option>{administrator && <option value="trash">Corbeille</option>}</select></label></Filters>}
+    </div>}
     <div className="business-list">
       {filtered.length === 0 && <p>Aucun client pour ces critères.</p>}
       {filtered.map(customer => {
@@ -60,14 +64,18 @@ export function Clients({ clients, subscriptions, periods, payments, renewals, s
         const history = payments.filter(item => ids.has(item.subscription_id)).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
         const renewalsNumber = renewals.filter(item => ids.has(item.subscription_id)).length
         const total = history.reduce((sum, item) => sum + netAmount(item), 0n)
-        return <details key={customer.id}>
-          <summary><strong>{customer.full_name}</strong><span>{customer.reference} · {customer.phone_normalized}</span></summary>
+        if (!detail) return <RecordLink key={customer.id} to={`client-${customer.reference}`} name={customer.full_name}
+          subtitle={`${customer.reference} · ${related.length} abonnement(s)`} meta={customer.phone_normalized}
+          value={customer.deleted_at ? 'Corbeille' : customer.archived_at ? 'Archivé' : route === 'clients-a-relancer' ? 'À relancer' : 'Actif'}
+          tone={route === 'clients-a-relancer' ? 'orange' : customer.archived_at ? 'muted' : 'green'} />
+        return <article key={customer.id} className="card">
+          <h2>{customer.full_name}</h2><small>{customer.reference} · {customer.phone_normalized}</small>
           <div className="business-detail">
             <p>{customer.email ?? 'Adresse e-mail non renseignée'} · {customer.country}</p>
             {customer.notes && <p className="business-notes">{customer.notes}</p>}
             <ul>{related.map(subscription => {
               const period = periods.find(entry => entry.subscription_id === subscription.id)
-              return <li key={subscription.id}>{subscription.reference}{period && ` · jusqu’au ${doualaDateTime(period.expires_at).replace('T', ' à ')} · ${money(period.final_price_xaf)}`}</li>
+              return <li key={subscription.id}><a href={`#abonnement-${subscription.reference}`}>{subscription.reference}</a>{period && ` · jusqu’au ${doualaDateTime(period.expires_at).replace('T', ' à ')} · ${money(period.final_price_xaf)}`}</li>
             })}</ul>
             <p>Total encaissé : {money(total)} · {renewalsNumber} renouvellement(s)</p>
             {history.length > 0 && <details><summary>Historique des paiements</summary>
@@ -88,7 +96,7 @@ export function Clients({ clients, subscriptions, periods, payments, renewals, s
             </div>}
             {editing === customer.id && <ClientForm existing={customer} save={save} close={() => setEditing(null)} busy={busy} />}
           </div>
-        </details>
+        </article>
       })}
     </div>
   </section>

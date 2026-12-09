@@ -9,7 +9,7 @@ import type { Notice, Receipt } from './Reminders'
 export type Overview = {
   timeZone: string; clients: number; active: number; expired: number; dueToday: number; dueTwo: number;
   dueSeven: number; renewals: number; unread: number;
-  upcoming: { reference: string; client: string; group: string; date: string; phone?: string }[];
+  upcoming: { reference: string; client: string; group: string; date: string; days: number; phone?: string }[];
   finance?: { day: bigint; month: bigint; year: bigint; expenses: bigint; profit: bigint }
 }
 
@@ -36,16 +36,16 @@ export function overview(input: {
   })
   const pending = live.filter(item => !item.expired)
   const upcoming = pending.filter(item => item.date <= withinWeek).sort((a, b) => a.date.localeCompare(b.date))
-  const readIds = new Set(input.receipts.filter(item => item.read_at).map(item => item.notification_id))
+  const readIds = new Set(input.receipts.filter(item => item.read_at || item.archived_at).map(item => item.notification_id))
   const result: Overview = {
-    timeZone, clients: input.clients.filter(item => !item.deleted_at).length, active: live.filter(item => item.active).length,
+    timeZone, clients: input.clients.filter(item => !item.deleted_at && !item.archived_at).length, active: live.filter(item => item.active).length,
     expired: live.filter(item => item.expired).length, dueToday: upcoming.filter(item => item.date === today).length,
     dueTwo: upcoming.filter(item => item.date > today && item.date <= withinTwo).length,
     dueSeven: upcoming.filter(item => item.date > today).length, renewals: input.renewals.length,
     unread: input.notices.filter(item => !readIds.has(item.id)).length,
     upcoming: upcoming.slice(0, 5).map(({ date, subscription }) => {
       const client = clients.get(subscription.client_id)
-      return { date, reference: subscription.reference, client: client?.full_name ?? subscription.reference,
+      return { date, days: (Date.parse(date) - Date.parse(today)) / 86_400_000, reference: subscription.reference, client: client?.full_name ?? subscription.reference,
         group: groups.get(subscription.group_id) ?? '', phone: client?.whatsapp_normalized ?? client?.phone_normalized }
     }),
   }

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { ReferenceIcon } from '../ReferenceIcon'
 import { money, unitLabels } from './data'
 import type { Group, Plan, Promotion, ReferencePrice, Service } from './data'
 
@@ -8,24 +9,48 @@ type Table = 'services' | 'service_groups' | 'service_plans' | 'promotions'
 type SaveCatalog = (table: Table, values: Record<string, unknown>, entry?: Entry) => Promise<boolean>
 type Editor = { table: Table; parent?: string; entry?: Entry }
 
-export function Catalog({ services, groups, plans, promotions, prices, administrator, busy, save }: {
+export function Catalog({ services, groups, plans, promotions, prices, administrator, busy, save, promotionsOnly }: {
   services: Service[]; groups: Group[]; plans: Plan[]; promotions: Promotion[]; prices: ReferencePrice[]
-  administrator: boolean; busy: boolean
+  administrator: boolean; busy: boolean; promotionsOnly: boolean
   save: SaveCatalog
 }) {
   const [editor, setEditor] = useState<Editor>()
   const [filter, setFilter] = useState('')
   const visible = services.filter(service => service.name.toLocaleLowerCase('fr').includes(filter.toLocaleLowerCase('fr').trim()))
 
+  const [promotionPlan, setPromotionPlan] = useState('')
+  const editorForm = editor && <CatalogForm key={`${editor.table}-${editor.entry?.id ?? editor.parent ?? 'new'}`} editor={editor} plans={plans} save={save} busy={busy} close={() => setEditor(undefined)} />
+  if (promotionsOnly) return <section className="business-panel">
+    <h1>Promotions</h1>
+    {administrator && <div className="card stack">
+      <label>Formule<select value={promotionPlan} onChange={event => setPromotionPlan(event.target.value)}>
+        <option value="">Choisir une formule</option>
+        {plans.map(plan => <option key={plan.id} value={plan.id}>{groups.find(group => group.id === plan.group_id)?.name} · {plan.name}</option>)}
+      </select></label>
+      <button className="primary" type="button" disabled={!promotionPlan} onClick={() => setEditor({ table: 'promotions', parent: promotionPlan })}>
+        <ReferenceIcon name="plus" /> Nouvelle promotion
+      </button>
+    </div>}
+    {editorForm}
+    <h2>Historique des promotions</h2>
+    <div className="stack">{!promotions.length && <p className="card muted">Aucune promotion enregistrée.</p>}
+      {promotions.map(promotion => <div className="card" key={promotion.id}>
+        <strong>{groups.find(group => group.id === promotion.group_id)?.name} · {plans.find(plan => plan.id === promotion.plan_id)?.name}</strong>
+        <small>{money(promotion.price_xaf)} · {new Date(promotion.starts_at).toLocaleDateString('fr-FR', { timeZone: 'Africa/Douala' })} → {new Date(promotion.ends_at).toLocaleDateString('fr-FR', { timeZone: 'Africa/Douala' })}{!promotion.enabled && ' · Désactivée'}</small>
+        {administrator && <button className="outline" type="button" onClick={() => setEditor({ table: 'promotions', entry: promotion })}>Modifier la promotion</button>}
+      </div>)}
+    </div>
+  </section>
+
   return <section id="catalogue" className="panel business-panel">
-    <div className="business-heading"><h2>Services et tarifs</h2>
-      {administrator && <button className="primary" type="button" onClick={() => setEditor({ table: 'services' })}>Nouveau service</button>}</div>
+    <h1>Catalogue</h1><div className="business-heading">
+      {administrator && <button className="primary full" type="button" onClick={() => setEditor({ table: 'services' })}><ReferenceIcon name="plus" /> Nouveau service</button>}</div>
     <label className="business-filters">Rechercher un service<input type="search" value={filter} onChange={event => setFilter(event.target.value)} /></label>
-    {editor && <CatalogForm key={`${editor.table}-${editor.entry?.id ?? editor.parent ?? 'new'}`} editor={editor} plans={plans} save={save} busy={busy} close={() => setEditor(undefined)} />}
+    {editorForm}
     <div className="business-list">
       {visible.length === 0 && <p>Aucun service pour ces critères.</p>}
       {visible.map(service => <details key={service.id}>
-        <summary><strong>{service.name}</strong><span>{service.available ? 'Disponible' : 'Indisponible'}{service.category && ` · ${service.category}`}</span></summary>
+        <summary className="catalog-summary"><ReferenceIcon name="layers" /><strong className="grow">{service.name}</strong><span>{service.available ? 'Disponible' : 'Indisponible'}{service.category && ` · ${service.category}`}</span></summary>
         <div className="business-detail">
           {service.description && <p>{service.description}</p>}
           {service.logo_path?.startsWith('https://') && <a href={service.logo_path} target="_blank" rel="noreferrer">Voir le logo</a>}

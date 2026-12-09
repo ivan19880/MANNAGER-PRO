@@ -1,5 +1,7 @@
 import { doualaDateTime } from '../domain/exact-times'
 import { useState } from 'react'
+import { RecordLink, Tile } from '../Interface'
+import { ReferenceIcon } from '../ReferenceIcon'
 import { businessDate, money, unitLabels } from './data'
 import type { Client, Group, Period, Service, Subscription } from './data'
 import type { Expense, Payment, Renewal } from './finance'
@@ -18,8 +20,8 @@ type Business = {
   allPeriods: Period[]; reminders: Reminder[]; renewals: Renewal[]; timeZone: string; quotedAt: number
 }
 
-export function Messages({ data, templates, contacts, administrator, busy, update, contact }: {
-  data: Business; templates: Template[]; contacts: Contact[]; administrator: boolean; busy: boolean;
+export function Messages({ data, templates, contacts, administrator, busy, update, contact, templatesOnly }: {
+  data: Business; templates: Template[]; contacts: Contact[]; administrator: boolean; busy: boolean; templatesOnly: boolean;
   update: (template: Template, body: string) => Promise<boolean>;
   contact: (subscription: string, kind: Template['kind']) => Promise<boolean>
 }) {
@@ -50,7 +52,8 @@ export function Messages({ data, templates, contacts, administrator, busy, updat
   const choices = filter === 'due' ? toContact : filter === 'contacted' ? personal.filter(item => latest.has(item.id)) : personal
 
   return <section id="whatsapp" className="panel business-panel">
-    <div className="business-heading"><h2>Messages WhatsApp</h2></div>
+    <h1>{templatesOnly ? 'Modèles WhatsApp' : 'Messages WhatsApp'}</h1>
+    {!templatesOnly && <>
     <div className="business-filters">
       <label>Groupe<select value={filter} onChange={event => { setFilter(event.target.value); setId('') }}>
         <option value="all">Tous</option><option value="due">À relancer ({toContact.length})</option><option value="contacted">Déjà contactés ({latest.size})</option>
@@ -71,7 +74,8 @@ export function Messages({ data, templates, contacts, administrator, busy, updat
       {contacts.filter(item => item.subscription_id === id).sort((a,b) => b.created_at.localeCompare(a.created_at)).map(item =>
         <li key={item.id}>{kinds[item.kind]} · {new Date(item.created_at).toLocaleString('fr-CM', { timeZone: data.timeZone })}</li>)}
     </ul></details>}
-    {administrator && <details><summary>Modifier les modèles</summary><div className="business-list">
+    </>}
+    {administrator && templatesOnly && <div className="business-list">
       {templates.map(item => <form key={item.id + item.updated_at} className="business-form" onSubmit={event => {
         event.preventDefault()
         void update(item, String(new FormData(event.currentTarget).get('body')).trim())
@@ -79,13 +83,16 @@ export function Messages({ data, templates, contacts, administrator, busy, updat
         <label>{kinds[item.kind]}<textarea name="body" rows={4} maxLength={3000} defaultValue={item.body} required /></label>
         <div className="business-actions"><button disabled={busy}>Enregistrer le modèle</button></div>
       </form>)}
-    </div></details>}
+    </div>}
   </section>
 }
 
-export function Calendar({ data }: { data: Business }) {
+export function Calendar({ data, selected }: { data: Business; selected?: string }) {
   const today = businessDate(data.timeZone, data.quotedAt)
-  const [month, setMonth] = useState(today.slice(0, 7))
+  const initial = selected && Number.isFinite(Date.parse(selected + 'T12:00Z')) ? selected : today
+  const [month, setMonth] = useState(initial.slice(0, 7))
+  const [day, setDay] = useState(initial)
+  const [list, setList] = useState(false)
   const refs = new Map(data.subscriptions.map(item => [item.id, item.reference]))
   const entries: CalendarEvent[] = []
   const add = (id: string, sub: string, date: string, label: string, type: string, instant?: string) => {
@@ -100,36 +107,70 @@ export function Calendar({ data }: { data: Business }) {
     businessDate(data.timeZone, Date.parse(event.scheduled_at)), 'Rappel', 'reminder', event.scheduled_at)
   for (const event of data.renewals) add(event.id, event.subscription_id, businessDate(data.timeZone, Date.parse(event.renewed_at)),
     'Renouvellement', 'renewal', event.renewed_at)
-  const visible = entries.filter(item => item.date.startsWith(month + '-')).sort((a,b) => a.date.localeCompare(b.date))
-  const recent = monthDays(month)
+  const visible = entries.filter(item => item.date.startsWith(month + '-')).sort((a,b) =>
+    a.date.localeCompare(b.date) || (a.instant ?? '').localeCompare(b.instant ?? ''))
+  const monthDates = monthDays(month)
+  const dates = [...monthDates, ...Array<null>((7 - monthDates.length % 7) % 7).fill(null)]
+  const first = new Date(month + '-01T12:00Z')
+  const firstOffset = dates.findIndex(Boolean)
+  const lastOffset = dates.findLastIndex(Boolean)
+  const format = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const label = format.format(first)
   const shift = (direction: number) => {
-    const date = new Date(month + '-01T00:00:00Z')
-    date.setUTCMonth(date.getUTCMonth() + direction)
-    setMonth(date.toISOString().slice(0, 7))
+    const target = new Date(first)
+    target.setUTCMonth(target.getUTCMonth() + direction)
+    setMonth(target.toISOString().slice(0, 7))
+    setDay(target.toISOString().slice(0, 10))
   }
-  return <section id="calendrier" className="panel business-panel">
-    <div className="business-heading"><h2>Calendrier</h2><div className="business-actions">
-      <button type="button" onClick={() => shift(-1)} aria-label="Mois précédent">‹</button>
-      <strong>{new Intl.DateTimeFormat('fr-CM', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(month + '-01T12:00Z'))}</strong>
-      <button type="button" onClick={() => shift(1)} aria-label="Mois suivant">›</button>
-      <button type="button" disabled={!visible.length} onClick={() => downloadText(`ivanovich-${month}.ics`,
-        calendarFile(visible, new Date(data.quotedAt).toISOString()), 'text/calendar;charset=utf-8')}>Exporter ICS</button>
-    </div></div>
-    <div className="calendar-grid">
-      {['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'].map(day => <strong key={day}>{day}</strong>)}
-      {recent.map((day,index) => {
-        const events = visible.filter(item => item.date === day)
-        return <div key={day ?? index} className={day === today ? 'calendar-today' : ''}>
-          {day && (events.length ? <a href={`#cal-${day}`} aria-label={`${day}, ${events.length} évènement(s)`}>{Number(day.slice(-2))}<small>{events.length}</small></a> : Number(day.slice(-2)))}
-        </div>
+  const dayEvents = list ? visible : visible.filter(item => item.date === day)
+  return <section id="calendrier" className="calendar-page">
+    <h1>Calendrier</h1>
+    <div className="action-row"><span className="grow muted">Échéances des abonnements</span>
+      <div className="view-switch">
+        <button type="button" aria-pressed={!list} aria-label="Vue calendrier" onClick={() => setList(false)}><ReferenceIcon name="dashboard" /></button>
+        <button type="button" aria-pressed={list} aria-label="Vue liste" onClick={() => setList(true)}><ReferenceIcon name="list" /></button>
+      </div>
+    </div>
+    <div className="action-row menu-group">
+      <button className="icon-button" type="button" onClick={() => shift(-1)} aria-label="Mois précédent"><ReferenceIcon name="left" /></button>
+      <strong className="month-label grow" aria-live="polite">{label}</strong>
+      <button className="icon-button" type="button" onClick={() => shift(1)} aria-label="Mois suivant"><ReferenceIcon name="chevron" /></button>
+    </div>
+    {!list && <div className="calendar-grid">
+      {['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'].map(weekday => <span className="weekday" key={weekday}>{weekday}</span>)}
+      {dates.map((date,index) => {
+        if (!date) {
+          const adjacent = new Date(first)
+          adjacent.setUTCDate(index < firstOffset ? index - firstOffset + 1 : Number(dates[lastOffset]!.slice(-2)) + index - lastOffset)
+          return <span className="calendar-day outside" aria-hidden="true" key={index}>{adjacent.getUTCDate()}</span>
+        }
+        const events = visible.filter(item => item.date === date)
+        return <button type="button" key={date} className={`calendar-day${date === today ? ' calendar-today' : ''}`}
+          aria-pressed={date === day} aria-label={`${date}, ${events.length} événement(s)`} onClick={() => setDay(date)}>
+          {Number(date.slice(-2))}
+          <span className="markers" aria-hidden="true">{events.slice(0, 3).map(event => <i className={event.type} key={event.id} />)}</span>
+        </button>
+      })}
+    </div>}
+    <h2>{list ? 'Échéances du mois' : `${Number(day.slice(-2))} ${label}`}</h2>
+    <div className="stack">
+      {!dayEvents.length && <p className="card muted">{list ? 'Aucune échéance ce mois-ci.' : 'Aucune échéance pour ce jour.'}</p>}
+      {dayEvents.map(item => {
+        const sub = data.subscriptions.find(entry => entry.reference === item.reference)
+        const client = data.clients.find(entry => entry.id === sub?.client_id)
+        const group = data.groups.find(entry => entry.id === sub?.group_id)
+        return <RecordLink key={item.id} to={`abonnement-${item.reference}`}
+          name={[client?.full_name, group?.name].filter(Boolean).join(' — ') || item.reference}
+          subtitle={`${item.label}${item.instant ? ' · ' + doualaDateTime(item.instant).slice(11) : ''}`}
+          meta={new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(item.date + 'T12:00Z'))}
+          tone={item.type === 'expiration' ? 'orange' : 'blue'} />
       })}
     </div>
-    <ul className="business-list">
-      {!visible.length && <li>Aucune échéance ce mois-ci.</li>}
-      {visible.map((item,index) => <li id={index === 0 || visible[index - 1]?.date !== item.date ? `cal-${item.date}` : undefined} key={item.id} className={`calendar-event ${item.type}`}>
-        <a href={`#abonnement-${item.reference}`}>{item.date} · {item.label} · {item.reference}</a>
-      </li>)}
-    </ul>
+    <div className="action-row menu-group">
+      <button className="outline grow" type="button" onClick={() => { setMonth(today.slice(0,7)); setDay(today); setList(false) }}>Aujourd’hui</button>
+      <button className="outline grow" type="button" disabled={!visible.length} onClick={() => downloadText(`ivanovich-${month}.ics`,
+        calendarFile(visible, new Date(data.quotedAt).toISOString()), 'text/calendar;charset=utf-8')}><ReferenceIcon name="download" /> Export ICS</button>
+    </div>
   </section>
 }
 
@@ -177,7 +218,13 @@ export function Statistics({ data, payments, expenses }: { data: Business; payme
   const groups = [...serviceTotals].sort((a,b) => a[1] === b[1] ? 0 : a[1] > b[1] ? -1 : 1)
   const max = Math.max(1, ...[...months.values()].map(value => Number(value)))
   return <section id="statistiques" className="panel business-panel">
-    <div className="business-heading"><h2>Statistiques financières</h2></div>
+    <h1>Statistiques</h1>
+    <div className="tile-grid">
+      <Tile to="paiements" icon="wallet" label="Encaissements" value={money(revenue)} />
+      <Tile to="depenses" icon="receipt" label="Dépenses" value={money(charges)} />
+      <Tile icon="trend" label="Bénéfices" value={money(revenue - charges)} tone="green" />
+      <Tile to="clients" icon="users" label="Clients" value={data.clients.filter(item => !item.deleted_at).length} />
+    </div>
     <div className="business-filters"><label>Période<select value={range} onChange={event => setRange(event.target.value)}>
       <option value="day">Aujourd’hui</option><option value="week">Cette semaine</option><option value="month">Ce mois</option>
       <option value="quarter">Ce trimestre</option><option value="year">Cette année</option><option value="custom">Personnalisée</option>
@@ -186,15 +233,17 @@ export function Statistics({ data, payments, expenses }: { data: Business; payme
       <label>Au<input type="date" value={to} min={from || undefined} onChange={event => setTo(event.target.value)} /></label>
     </>}</div>
     <dl className="dashboard-list">
-      <div><dt>Chiffre d’affaires encaissé</dt><dd>{money(revenue)}</dd></div>
-      <div><dt>Dépenses</dt><dd>{money(charges)}</dd></div><div><dt>Bénéfice</dt><dd>{money(revenue - charges)}</dd></div>
       <div><dt>Ventes encaissées</dt><dd>{sales}</dd></div><div><dt>Renouvellements</dt><dd>{renewals}</dd></div>
       <div><dt>Paiements en attente</dt><dd>{money(pending)}</dd></div>
     </dl>
     <div className="detail-grid">
-      <section><h3>Évolution mensuelle</h3><ul className="dashboard-list">{[...months].sort().map(([month,amount]) => <li key={month}>
-        <span>{month}</span><progress aria-label={`Encaissements ${month}`} value={Math.max(0, Number(amount))} max={max} /><strong>{money(amount)}</strong>
-      </li>)}</ul>{!months.size && <p>Aucun mouvement encaissé.</p>}</section>
+      <section><h2>Évolution des encaissements</h2>
+        <div className="card">{!months.size ? <p className="muted">Aucun mouvement encaissé.</p> :
+          <div className="chart-scroll"><ul className="chart-bars">{[...months].sort().map(([month, amount]) => <li key={month}>
+            <meter aria-label={`Encaissements ${month} · ${money(amount)}`} min={0} max={max} value={Math.max(0, Number(amount))} />
+            <small title={money(amount)}>{new Intl.DateTimeFormat('fr-FR', { month: 'short', timeZone: 'UTC' }).format(new Date(month + '-01T12:00Z'))}</small>
+          </li>)}</ul></div>}</div>
+      </section>
       <section><h3>Revenus par service</h3><ul className="dashboard-list">{groups.map(([name,amount]) => <li key={name}>{name}<strong>{money(amount)}</strong></li>)}</ul></section>
     </div>
     <section><h3>Services les plus souscrits</h3><ul className="dashboard-list">{[...distribution].sort((a,b) => b[1]-a[1]).map(([name,count]) =>

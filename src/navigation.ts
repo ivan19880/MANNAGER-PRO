@@ -1,0 +1,44 @@
+export const tabs = [
+  { id: 'accueil', label: 'Accueil', icon: 'dashboard' },
+  { id: 'clients', label: 'Clients', icon: 'users' },
+  { id: 'abonnements', label: 'Abonnements', icon: 'card' },
+  { id: 'paiements', label: 'Paiements', icon: 'wallet' },
+  { id: 'plus', label: 'Plus', icon: 'menu' },
+] as const
+
+const parents: Record<string, string> = {
+  notifications: 'accueil', 'tous-clients': 'clients', 'nouveaux-clients': 'clients',
+  'clients-a-relancer': 'clients', 'clients-contactes': 'clients', 'clients-archives': 'clients',
+  corbeille: 'clients', 'nouveau-client': 'clients',
+  'tous-abonnements': 'abonnements', 'abonnements-actifs': 'abonnements',
+  'echeances-proches': 'abonnements', 'abonnements-expires': 'abonnements', 'abonnements-archives': 'abonnements',
+  'nouvel-abonnement': 'abonnements', renouvellements: 'abonnements', 'historique-renouvellements': 'abonnements',
+  'nouveau-paiement': 'paiements',
+  catalogue: 'plus', promotions: 'plus', depenses: 'plus', 'nouvelle-depense': 'depenses', calendrier: 'plus', statistiques: 'plus',
+  journal: 'plus', sauvegardes: 'plus', reglages: 'plus', configuration: 'plus', whatsapp: 'plus',
+  'appareils-push': 'reglages', 'regles-rappels': 'reglages', 'modeles-whatsapp': 'reglages',
+}
+
+const aliases: Record<string, string> = {
+  'tableau-de-bord': 'accueil', 'donnees-metier': 'clients', rappels: 'notifications', administration: 'journal',
+}
+
+export function currentRoute() {
+  const id = location.hash.slice(1)
+  if (id in aliases && Object.hasOwn(aliases, id)) return aliases[id]!
+  return tabs.some(tab => tab.id === id) || Object.hasOwn(parents, id) ||
+    /^(?:abonnement-SUB|client-IVN|paiement-PAY)-\d{6,}$/.test(id) || /^cal-\d{4}-\d{2}-\d{2}$/.test(id) ? id : 'accueil'
+}
+
+export function parentRoute(route: string) {
+  if (route.startsWith('abonnement-SUB-')) return 'tous-abonnements'
+  if (route.startsWith('client-IVN-')) return 'tous-clients'
+  if (route.startsWith('paiement-PAY-')) return 'paiements'
+  if (route.startsWith('cal-')) return 'calendrier'
+  return Object.hasOwn(parents, route) ? parents[route] : undefined
+}
+
+export function activeTab(route: string): string {
+  const parent = parentRoute(route)
+  return parent ? activeTab(parent) : route
+}

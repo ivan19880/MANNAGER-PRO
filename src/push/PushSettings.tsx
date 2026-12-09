@@ -122,7 +122,7 @@ export function PushSettings({ db, org }: { db: SupabaseClient; org: string }) {
   }
 
   return <section id="appareils-push" className="panel business-panel">
-    <div className="business-heading"><h2>Notifications Push et appareils</h2>
+    <div className="business-heading"><h1>Notifications Push</h1>
       <button className="primary" type="button" disabled={!ready || busy} onClick={enable}>Activer sur cet appareil</button></div>
     {install ? <p>Sur iPhone et iPad, ouvrez cette page dans Safari, utilisez Partager puis Sur l’écran d’accueil. Ouvrez ensuite l’application installée pour activer les notifications.</p>
       : !supported ? <p>Ce navigateur ou cette connexion ne prend pas en charge Web Push.</p>

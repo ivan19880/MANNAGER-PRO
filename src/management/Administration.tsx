@@ -16,9 +16,9 @@ const auditPageSize = 50
 type ImportResult = { added: number; duplicates: number }
 type ImportClient = { full_name: string; phone: string; country?: string; email?: string; whatsapp?: string; notes?: string }
 
-export function Administration({ db, org, clients, subscriptions, periods, timeZone, refreshed }: {
+export function Administration({ db, org, clients, subscriptions, periods, timeZone, refreshed, view }: {
   db: SupabaseClient; org: string; clients: Client[]; subscriptions: Subscription[]; periods: Period[];
-  timeZone: string; refreshed: () => void
+  view: 'journal' | 'sauvegardes'; timeZone: string; refreshed: () => void
 }) {
   const [audit, setAudit] = useState<Audit[]>([])
   const [status, setStatus] = useState('')
@@ -33,6 +33,7 @@ export function Administration({ db, org, clients, subscriptions, periods, timeZ
   const [confirmation, setConfirmation] = useState('')
   const [draft, setDraft] = useState<{ rows: ImportClient[]; preview: ImportResult }>()
   useEffect(() => {
+    if (view !== 'journal') return
     let active = true
     void db.rpc('search_audit_log', { org, entity_filter: entity, term: filter, row_offset: page * auditPageSize })
       .then(({data,error}) => {
@@ -41,7 +42,7 @@ export function Administration({ db, org, clients, subscriptions, periods, timeZ
         else setAudit(data as Audit[])
       })
     return () => { active = false }
-  },[db,org,revision,entity,filter,page])
+  },[db,org,revision,entity,filter,page,view])
 
   async function perform(work: () => Promise<void>) {
     if (busy || !navigator.onLine) return
@@ -83,8 +84,8 @@ export function Administration({ db, org, clients, subscriptions, periods, timeZ
 
   const visible = audit.slice(0, auditPageSize)
   return <section id="administration" className="panel business-panel">
-    <h2>Administration</h2><p role="status">{status}</p>
-    <details><summary>Journal d’activité</summary>
+    <h1>{view === 'journal' ? 'Journal d’activité' : 'Sauvegardes'}</h1>{status && <p role="status">{status}</p>}
+    {view === 'journal' && <>
       <form className="business-filters" onSubmit={event=>{event.preventDefault(); setPage(0); setFilter(search.trim())}}>
         <label>Recherche dans le journal<input type="search" maxLength={200} value={search} onChange={event=>setSearch(event.target.value)} /></label>
         <label>Type de fiche<select value={entity} onChange={event=>{setPage(0); setEntity(event.target.value)}}>
@@ -107,8 +108,8 @@ export function Administration({ db, org, clients, subscriptions, periods, timeZ
         <span>Page {page + 1}</span>
         <button type="button" disabled={audit.length <= auditPageSize} onClick={()=>setPage(page + 1)}>Page suivante</button>
       </div>
-    </details>
-    <details><summary>Sauvegardes et import</summary>
+    </>}
+    {view === 'sauvegardes' && <div className="card stack">
       <label>Phrase secrète de sauvegarde<input type="password" minLength={14} maxLength={200} value={phrase}
         onChange={event=>setPhrase(event.target.value)} autoComplete="off" /></label>
       <p>Utilisez au moins 14 caractères. Conservez la phrase séparément du fichier.</p>
@@ -160,6 +161,6 @@ export function Administration({ db, org, clients, subscriptions, periods, timeZ
           setDraft(undefined)
           refreshed()
         })}>Confirmer l’import</button><button type="button" disabled={busy} onClick={() => setDraft(undefined)}>Annuler</button></div>}
-    </details>
+    </div>}
   </section>
 }
