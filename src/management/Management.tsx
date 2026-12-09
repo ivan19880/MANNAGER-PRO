@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { MenuRow, RecordLink } from '../Interface'
+import { MenuRow } from '../Interface'
 import { ReferenceIcon } from '../ReferenceIcon'
 import { addDuration } from '../domain/subscription-dates'
 import { netAmount } from './finance'
@@ -8,6 +8,8 @@ import { doualaDateTime } from '../domain/exact-times'
 import { Administration } from './Administration'
 import { Catalog } from './Catalog'
 import { Clients } from './Clients'
+import { ClientCard, ClientTrash } from './ClientCards'
+import type { ClientAction } from './ClientCards'
 import type { SaveClient } from './Clients'
 import { Subscriptions } from './Subscriptions'
 import { Expenses, Finance } from './Finance'
@@ -18,13 +20,13 @@ import { PushSettings } from '../push/PushSettings'
 import { Reminders, ReminderSettings } from './Reminders'
 import type { Notice, Receipt, Reminder, ReminderOverride, Rule } from './Reminders'
 import { overview } from './overview'
-import type { Overview } from './overview'
+import type { Overview, SignupMonth } from './overview'
 import type { Expense, FinancialOperation, Payment, Renewal } from './finance'
 import { message, rows, saveRow } from './data'
 import type { Client, Group, Period, Plan, Promotion, ReferencePrice, Service, Subscription } from './data'
 
 async function load(db: SupabaseClient, org: string, administrator: boolean) {
-  const [clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, settings] = await Promise.all([
+  const [clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, settings, signups] = await Promise.all([
     rows<Client>(db, 'clients', org), rows<Service>(db, 'services', org), rows<Group>(db, 'service_groups', org),
     rows<Plan>(db, 'service_plans', org), rows<Promotion>(db, 'promotions', org),
     rows<ReferencePrice>(db, 'service_reference_prices', org, 'service_id'),
@@ -36,9 +38,11 @@ async function load(db: SupabaseClient, org: string, administrator: boolean) {
     administrator ? rows<ReminderOverride>(db, 'reminder_overrides', org, 'period_id') : Promise.resolve([]),
     rows<Template>(db, 'message_templates', org), rows<Contact>(db, 'contact_logs', org),
     db.from('settings').select('time_zone').eq('organization_id', org).single(),
+    db.rpc('client_signup_months', { target_org: org }),
   ])
   if (settings.error) throw settings.error
-  return { clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, timeZone: settings.data.time_zone as string, quotedAt: Date.now() }
+  if (signups.error) throw signups.error
+  return { clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, timeZone: settings.data.time_zone as string, signupMonths: signups.data as SignupMonth[], quotedAt: Date.now() }
 }
 
 export function Management({ db, org, administrator, online, report, route }: {
@@ -81,7 +85,7 @@ export function Management({ db, org, administrator, online, report, route }: {
     return () => { active = false }
   }, [db, org, online, reload, administrator, report])
 
-  async function mutate(work: () => Promise<unknown>) {
+  async function mutate(work: () => Promise<unknown>, feedback = () => 'Modification enregistrée.') {
     if (locked.current || !navigator.onLine) return false
     locked.current = true
     setBusy(true)
@@ -93,7 +97,7 @@ export function Management({ db, org, administrator, online, report, route }: {
       const refreshed = await load(db, org, administrator)
       setData(refreshed)
       report(overview(refreshed, administrator))
-      setNotice('Modification enregistrée.')
+      setNotice(feedback())
       return true
     } catch (problem) {
       setNotice(persisted ? 'Modification enregistrée. Actualisez les listes pour les remettre à jour.' : message(problem))
@@ -116,6 +120,26 @@ export function Management({ db, org, administrator, online, report, route }: {
   </section>
 
   const saveClient: SaveClient = (values, existing) => mutate(() => saveRow(db, org, 'clients', values, existing))
+  const archive: ClientAction = customer => mutate(() =>
+    saveRow(db, org, 'clients', { archived_at: customer.archived_at ? null : new Date().toISOString() }, customer))
+  const trash: ClientAction = customer => mutate(async () => {
+    const { error: problem } = await db.rpc('set_client_trash', {
+      target_org: org, customer: customer.id, move_to_trash: !customer.deleted_at, expected_updated_at: customer.updated_at,
+    })
+    if (problem) throw problem
+  })
+  const purge = (ids: string[]) => {
+    let feedback = ''
+    return mutate(async () => {
+      const { data: result, error: problem } = await db.rpc('erase_trashed_clients', { target_org: org, targets: ids, confirmed: true })
+      if (problem) throw problem
+      feedback = [
+        result.removed ? `${result.removed} fiche(s) supprimée(s).` : '',
+        result.anonymized ? `${result.anonymized} fiche(s) anonymisée(s) pour l’historique.` : '',
+        result.skipped ? `${result.skipped} fiche(s) protégée(s) ou déjà traitée(s).` : '',
+      ].filter(Boolean).join(' ')
+    }, () => feedback)
+  }
   const financialWrite = (operation: string, request_id: string, details: Record<string, unknown>) => mutate(async () => {
     const { error: problem } = await db.rpc(operation, { target_org: org, request_id, details })
     if (problem) throw problem
@@ -159,12 +183,12 @@ export function Management({ db, org, administrator, online, report, route }: {
     'abonnements-actifs': active, 'echeances-proches': due, 'abonnements-expires': expired, 'abonnements-archives': archiveIds,
   } as Record<string, Set<string>>)[route]
   const [clientRoute, subscriptionRoute, paymentRoute] = [
-    route === 'tous-clients' || route === 'nouveau-client' || route === 'corbeille' || route.startsWith('client-IVN-') || route.startsWith('clients-') || route === 'nouveaux-clients',
-    route === 'tous-abonnements' || route === 'nouvel-abonnement' || route === 'echeances-proches' || route.startsWith('abonnements-') || route.startsWith('abonnement-SUB-'),
+    route === 'tous-clients' || route === 'nouveau-client' || route.startsWith('modifier-client-IVN-') || route.startsWith('client-IVN-') || route.startsWith('clients-') || route === 'nouveaux-clients',
+    route === 'tous-abonnements' || route.startsWith('nouvel-abonnement') || route === 'echeances-proches' || route.startsWith('abonnements-') || route.startsWith('abonnement-SUB-'),
     route === 'paiements' || route === 'nouveau-paiement' || route.startsWith('paiement-PAY-'),
   ]
   let screen
-  if (route === 'clients') screen = <ClientMenu clients={data.clients} count={liveClients.length} newCount={newClients.size}
+  if (route === 'clients') screen = <ClientMenu clients={data.clients} archive={archive} trash={trash} busy={busy} count={liveClients.length} newCount={newClients.size}
     contactCount={liveClients.filter(item => contacted.has(item.id)).length}
     followupCount={[...toContact].filter(id => clientById.has(id)).length} administrator={administrator} />
   else if (route === 'abonnements') screen = <><h1>Abonnements</h1>
@@ -189,13 +213,9 @@ export function Management({ db, org, administrator, online, report, route }: {
   return <>
     {notice && <p className="status-message" role="status">{notice}</p>}
     {screen}
-    {clientRoute && (route !== 'corbeille' || administrator) && <Clients key={route} route={route} selection={clientSelection} {...data} administrator={administrator} busy={busy} save={saveClient} trash={customer => mutate(async () => {
-      const { error: problem } = await db.rpc('set_client_trash', {
-        target_org: org, customer: customer.id, move_to_trash: !customer.deleted_at, expected_updated_at: customer.updated_at,
-      })
-      if (problem) throw problem
-    })} archive={customer => mutate(() =>
-      saveRow(db, org, 'clients', { archived_at: customer.archived_at ? null : new Date().toISOString() }, customer))} />}
+    {route === 'corbeille' && administrator && <ClientTrash clients={data.clients} busy={busy} restore={trash} purge={purge} />}
+    {clientRoute && <Clients key={route} route={route} selection={clientSelection} {...data} administrator={administrator}
+      busy={busy} save={saveClient} archive={archive} trash={trash} />}
     {subscriptionRoute && <Subscriptions key={route} route={route} selection={subscriptionSelection} {...data} now={now} onRenew={setRenewing} today={today} busy={busy} saveClient={saveClient} save={values => mutate(async () => {
       const { error: problem } = await db.rpc('save_subscription_at', { target_org: org, ...values })
       if (problem) throw problem
@@ -238,18 +258,17 @@ export function Management({ db, org, administrator, online, report, route }: {
   </>
 }
 
-function ClientMenu({ clients, count, newCount, followupCount, contactCount, administrator }: {
-  clients: Client[]; count: number; newCount: number; followupCount: number; contactCount: number; administrator: boolean
+function ClientMenu({ clients, count, newCount, followupCount, contactCount, administrator, archive, trash, busy }: {
+  clients: Client[]; count: number; newCount: number; followupCount: number; contactCount: number; administrator: boolean; archive: ClientAction; trash: ClientAction; busy: boolean
 }) {
   const [search, setSearch] = useState('')
   const query = search.trim().toLocaleLowerCase('fr')
   const results = clients.filter(client => !client.deleted_at && [client.full_name, client.reference, client.phone_normalized]
-    .some(value => value.toLocaleLowerCase('fr').includes(query)))
+    .some(value => value?.toLocaleLowerCase('fr').includes(query)))
   return <><h1>Clients</h1>
     <a className="primary full" href="#nouveau-client"><ReferenceIcon name="users" /> Nouveau client</a>
     <input className="full-search" type="search" aria-label="Rechercher un client" placeholder="Rechercher un client…" value={search} onChange={event => setSearch(event.target.value)} />
-    {query ? <div className="stack menu-group">{results.length ? results.map(client => <RecordLink key={client.id}
-      to={`client-${client.reference}`} name={client.full_name} subtitle={client.reference} meta={client.phone_normalized} />)
+    {query ? <div className="stack menu-group">{results.length ? results.map(client => <ClientCard key={client.id} client={client} archive={archive} trash={trash} administrator={administrator} busy={busy} />)
       : <p className="card muted">Aucun client pour ces critères.</p>}</div>
       : <div className="stack menu-group">
         <MenuRow to="tous-clients" icon="users" count={count}>Tous les clients</MenuRow>
@@ -257,7 +276,7 @@ function ClientMenu({ clients, count, newCount, followupCount, contactCount, adm
         <MenuRow to="clients-a-relancer" icon="clock" count={followupCount}>Clients à relancer</MenuRow>
         <MenuRow to="clients-contactes" icon="users" count={contactCount}>Clients contactés</MenuRow>
         <MenuRow to="clients-archives" icon="history" count={clients.filter(item => item.archived_at && !item.deleted_at).length}>Clients archivés</MenuRow>
-        {administrator && <MenuRow to="corbeille" icon="history" count={clients.filter(item => item.deleted_at).length}>Corbeille</MenuRow>}
+        {administrator && <MenuRow to="corbeille" icon="history" count={clients.filter(item => item.deleted_at && !item.erased_at).length}>Corbeille</MenuRow>}
       </div>}
   </>
 }
