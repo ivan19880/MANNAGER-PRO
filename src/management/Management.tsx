@@ -1,3 +1,4 @@
+import { contactManager } from './ContactPicker'
 import type { DeleteRecord } from './DeleteControl'
 import { useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -203,6 +204,7 @@ export function Management({ db, org, administrator, platformOwner = false, onli
   else if (route === 'plus') screen = <PlusMenu administrator={administrator} platformOwner={platformOwner} />
   else if (route === 'reglages') screen = <><h1>Réglages</h1><div className="stack">
     {administrator && <MenuRow to="regles-rappels" icon="clock">Rappels automatiques</MenuRow>}
+    <MenuRow to="autorisations" icon="shield">Autorisations</MenuRow>
     <MenuRow to="appareils-push" icon="bell">Notifications Push</MenuRow>
     {administrator && <MenuRow to="modeles-whatsapp" icon="settings">Modèles WhatsApp</MenuRow>}
     <div className="card muted">Fuseau horaire · {data.timeZone}</div>
@@ -222,6 +224,7 @@ export function Management({ db, org, administrator, platformOwner = false, onli
     {(route === 'renouvellements' || route === 'historique-renouvellements') && <Renewals key={route} historyOnly={route === 'historique-renouvellements'} {...data} administrator={administrator} current={data.periods} periods={data.allPeriods}
       selected={renewing} onSelect={setRenewing} today={today} stamp={stamp} busy={busy} write={(request, details) => financialWrite('renew_subscription', request, details)} correction={correction} />}
     {(route === 'depenses' || route === 'nouvelle-depense') && administrator && <Expenses key={route} creating={route === 'nouvelle-depense'} {...data} periods={data.allPeriods} stamp={stamp} busy={busy} write={(request, details) => financialWrite('record_expense', request, details)} remove={remove} />}
+    {route === 'autorisations' && <><h1>Autorisations</h1><article className="card stack"><h2>Contacts</h2><p>{typeof contactManager()?.select === 'function' ? 'Compatible · accès sur sélection uniquement' : 'Indisponible dans ce navigateur'}</p><small>Seuls les contacts sélectionnés sont partagés. Aucun accès permanent au répertoire.</small><a href="#nouveau-client">Sélectionner un contact</a></article><article className="card stack"><h2>Notifications</h2><p>{typeof Notification === 'undefined' ? 'Indisponible' : ({granted:'Autorisé',denied:'Refusé',default:'Non demandé'})[Notification.permission]}</p><a href="#appareils-push">Gérer les notifications</a></article></>}
     {route === 'appareils-push' && <PushSettings db={db} org={org} />}
     {route === 'notifications' && <Reminders {...data} now={data.quotedAt} busy={busy} mark={(id, archive) => mutate(async () => {
       const { error: problem } = await db.rpc('update_notification_receipts', { target_org: org, target_notification: id, archive })
