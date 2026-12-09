@@ -156,3 +156,15 @@ button:disabled { opacity: .65; cursor: wait; }
 .pwa-update { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 14px;
   background: #192b47; color: #edf3ff; font-size: .84rem; }
 .pwa-update button, .push-settings-link { color: var(--blue); text-decoration: underline; }
+
+.planning-message { border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow-wrap: anywhere; font: inherit; }
+.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); text-align: center; gap: 4px; }
+.calendar-grid > * { padding: 7px 0; min-height: 38px; border-radius: 7px; font-size: .8rem; }
+.calendar-grid > div { background: #101828; }
+.calendar-grid .calendar-today { outline: 1px solid var(--blue); }
+.calendar-grid a { display: grid; color: var(--blue); }
+.calendar-grid small { color: #ffc27a; }
+.calendar-event { padding: 6px 10px; border-left: 3px solid var(--blue); }
+.calendar-event.expiration { border-color: #ff9b9b; }
+.calendar-event.reminder { border-color: #ffc27a; }
+.calendar-event.renewal { border-color: #66d9ac; }

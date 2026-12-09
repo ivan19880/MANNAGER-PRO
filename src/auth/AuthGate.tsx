@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { ShieldCheck } from 'lucide-react'
 import { App } from '../App'
 import { browserSubscription } from '../push/PushSettings'
 import { unsubscribeCurrentBrowser } from '../push/pwa'
-import { Management } from '../management/Management'
+const Management = lazy(() => import('../management/Management').then(module => ({ default: module.Management })))
 import { supabase } from './supabase'
 
 type Access = 'checking' | 'allowed' | 'denied' | 'mfa' | 'error'
@@ -315,7 +315,7 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
   if (recovery) return <AuthPanel title="Choisir un nouveau mot de passe"><PasswordForm client={client} recovery onSaved={() => void signOut()} />{logout}<p role="status">{message}</p></AuthPanel>
 
   return (
-    <App management={(online, report) => <Management key={organization} db={client} org={organization} administrator={role === 'super_admin'} online={online} report={report} />} account={
+    <App management={(online, report) => <Suspense fallback={<p role="status">Chargement des données métier…</p>}><Management key={organization} db={client} org={organization} administrator={role === 'super_admin'} online={online} report={report} /></Suspense>} account={
       <div className="account-section">
         <p>{role === 'super_admin' ? 'Super administrateur' : 'Gestionnaire'} · {session.user.email}</p>
         <details><summary>Mot de passe et sécurité</summary>

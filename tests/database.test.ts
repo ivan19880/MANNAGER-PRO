@@ -30,7 +30,7 @@ before(async () => {
   `)
   const migration = new URL('../supabase/migrations/20261208213109_foundation.sql', import.meta.url)
   await db.exec(await readFile(migration, 'utf8'))
-  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261209043248_automated_reminders.sql', '20261209043255_web_push.sql']) {
+  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261209043248_automated_reminders.sql', '20261209043255_web_push.sql', '20261209044211_contact_history.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'))
   }
   const { rows } = await db.query<{ id: string }>("select id from public.organizations where slug = 'streaming-by-ivanovich'")
@@ -485,4 +485,15 @@ test('Un rappel serveur crée une livraison unique par appareil autorisé', asyn
   const obsolete = await db.query(`select p.status from private.notification_deliveries p
     join public.reminders r on r.id=p.reminder_id where r.subscription_id=$1`, [saved])
   assert.deepEqual(obsolete.rows, [{ status: 'cancelled' }])
+})
+
+test('WhatsApp : modèle réservé au super administrateur et contact visible dans son organisation', async () => {
+  const subscription = (await db.query<{ id: string }>('select id from public.subscriptions where organization_id=$1 limit 1', [organization])).rows[0]!.id
+  await asUser(manager, async () => {
+    assert.equal((await db.query('select id from public.message_templates where organization_id=$1',[organization])).rows.length, 4)
+    assert.equal((await db.query("update public.message_templates set body='Test' returning id")).rows.length, 0)
+    await db.query("insert into public.contact_logs(organization_id,subscription_id,kind) values ($1,$2,'reminder')",[organization,subscription])
+    await assert.rejects(db.query("insert into public.contact_logs(organization_id,subscription_id,kind,actor) values ($1,$2,'reminder',$3)",[organization,subscription,admin]), {code:'42501'})
+  })
+  await asUser(otherAdmin, async () => assert.equal((await db.query('select id from public.contact_logs')).rows.length, 0))
 })

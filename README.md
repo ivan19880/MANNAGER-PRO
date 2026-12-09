@@ -34,3 +34,4 @@ npm run cloudflare:check
 - [Rappels automatiques et Cron](docs/rappels.md)
 - [Validation distante et première connexion](docs/validation-distante.md)
 - [Phase 6 : PWA, Web Push et activation du Cron](docs/web-push.md)
+- [Phase 7 : WhatsApp, calendrier et statistiques](docs/phase-7.md)

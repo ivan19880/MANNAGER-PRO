@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { businessDate } from './data'
+import { fillTemplate, whatsappUrl } from './planning'
+import type { Template } from './Planning'
+import { businessDate, unitLabels } from './data'
 import type { Client, Group, Period, Subscription } from './data'
 import { doualaInput, doualaTimestamp } from './finance'
 
@@ -16,19 +18,19 @@ function localInstant(value: string, timeZone: string) {
   return new Intl.DateTimeFormat('fr-CM', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(value))
 }
 
-function messageUrl(client: Client | undefined, service: string, expiry: string, today: string) {
+function messageUrl(client: Client | undefined, service: string, expiry: string, today: string, templates: Template[], period?: Period) {
   if (!client || client.deleted_at) return
-  const [year, month, day] = expiry.split('-')
-  const date = `${day}/${month}/${year}`
-  const body = expiry < today
-    ? `⚠️ ABONNEMENT EXPIRÉ\n\nBonjour ${client.full_name},\n\nVotre abonnement ${service} est arrivé à expiration le ${date}.\n\nContactez-nous pour procéder à son renouvellement.\n\nMerci pour votre fidélité !\n\nStreaming by Ivanovich`
-    : `🔔 RAPPEL D’ABONNEMENT\n\nBonjour ${client.full_name},\n\nVotre abonnement ${service} arrivera à expiration le ${date}.\n\nPensez à le renouveler pour continuer à profiter de votre service sans interruption.\n\nMerci pour votre confiance !\n\nStreaming by Ivanovich`
-  return `https://wa.me/${(client.whatsapp_normalized ?? client.phone_normalized).slice(1)}?text=${encodeURIComponent(body)}`
+  const template = templates.find(item => item.kind === (expiry < today ? 'expired' : 'reminder'))
+  if (!template) return
+  return whatsappUrl(client.whatsapp_normalized ?? client.phone_normalized, fillTemplate(template.body, {
+    customer: client.full_name, service, expiration: expiry,
+    duration: period ? `${period.duration_quantity} ${unitLabels[period.duration_unit]}` : '',
+  }))
 }
 
-export function Reminders({ notices, receipts, reminders, subscriptions, clients, groups, rules, timeZone, now, busy, mark }: {
+export function Reminders({ notices, receipts, reminders, subscriptions, clients, groups, rules, templates, periods, timeZone, now, busy, mark }: {
   notices: Notice[]; receipts: Receipt[]; reminders: Reminder[]; subscriptions: Subscription[]; clients: Client[];
-  groups: Group[]; rules: Rule[]; timeZone: string; now: number; busy: boolean;
+  groups: Group[]; rules: Rule[]; templates: Template[]; periods: Period[]; timeZone: string; now: number; busy: boolean;
   mark: (id: string | null, archive: boolean) => Promise<boolean>
 }) {
   const [view, setView] = useState('all')
@@ -64,7 +66,7 @@ export function Reminders({ notices, receipts, reminders, subscriptions, clients
         const client = clientById.get(subscription?.client_id ?? '')
         const group = groupById.get(subscription?.group_id ?? '') ?? 'Abonnement'
         const receipt = receiptById.get(notice.id)
-        const whatsApp = notice.kind === 'reminder' ? messageUrl(client, group, notice.expiration_date, today) : undefined
+        const whatsApp = notice.kind === 'reminder' ? messageUrl(client, group, notice.expiration_date, today, templates, periods.find(item => item.subscription_id === notice.subscription_id)) : undefined
         const title = notice.kind === 'reminder' ? (notice.days_before === 0 ? 'Échéance' : `Rappel J-${notice.days_before}`)
           : { payment: 'Nouveau paiement', refund: 'Remboursement', renewal: 'Renouvellement' }[notice.kind]
         return <details key={notice.id}>
