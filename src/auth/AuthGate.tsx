@@ -9,7 +9,7 @@ import { unsubscribeCurrentBrowser } from '../push/pwa'
 const Management = lazy(() => import('../management/Management').then(module => ({ default: module.Management })))
 import { supabase } from './supabase'
 
-type Access = 'checking' | 'allowed' | 'denied' | 'mfa' | 'error'
+type Access = 'checking' | 'allowed' | 'denied' | 'mfa' | 'enroll' | 'invited' | 'error'
 type Role = 'super_admin' | 'manager'
 
 function AuthPanel({ title, children }: { title: string; children: ReactNode }) {
@@ -223,6 +223,31 @@ function getRecoveryRequest(client: SupabaseClient) {
 }
 
 const recoveryRequest = supabase ? getRecoveryRequest(supabase) : null
+const invitationToken = (() => {
+  const match = /^#invitation=([a-fA-F0-9]{32,256})$/.exec(window.location.hash)
+  if (window.location.hash.startsWith('#invitation=')) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  return match?.[1]
+})()
+
+function AcceptInvitation({ client, onDone }: { client: SupabaseClient; onDone: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function accept() {
+    setBusy(true); setError('')
+    try {
+      const result = await client.rpc('accept_admin_invitation')
+      if (result.error) throw result.error
+      onDone()
+    } catch { setError('Activation impossible : vérifiez le mot de passe, le second facteur et la validité de votre invitation.') }
+    finally { setBusy(false) }
+  }
+  return <div className="account-section">
+    <p>Choisissez votre mot de passe personnel. Votre espace sera indépendant de celui des autres administrateurs.</p>
+    <PasswordForm client={client} recovery={false} onSaved={() => { void accept() }} />
+    {busy && <p role="status">Activation de votre espace…</p>}
+    {error && <p role="alert">{error}</p>}
+  </div>
+}
 
 function sessionIdentity(session: Session) {
   // Used only to retain the existing shell while the same session is rechecked.
@@ -241,11 +266,13 @@ function sessionIdentity(session: Session) {
 
 function ConnectedApp({ client }: { client: SupabaseClient }) {
   const [session, setSession] = useState<Session | null>()
-  const [verified, setVerified] = useState<{ token: string; identity?: string; access: Access; role?: Role; organization?: string; mfaConfigured?: boolean }>()
+  const [verified, setVerified] = useState<{ token: string; identity?: string; access: Access; role?: Role; organization?: string; mfaConfigured?: boolean; platformOwner?: boolean }>()
   const [recovery, setRecovery] = useState(Boolean(recoveryRequest))
   const [recoveryPending, setRecoveryPending] = useState(Boolean(recoveryRequest))
   const [message, setMessage] = useState('')
   const [retry, setRetry] = useState(0)
+  const [inviteToken, setInviteToken] = useState(invitationToken)
+  const [redeeming, setRedeeming] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -262,7 +289,14 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
   }, [client])
 
   useEffect(() => {
-    if (!session) return
+    const refresh = () => setRetry(n => n + 1)
+    const timer = window.setInterval(refresh, 30_000)
+    window.addEventListener('focus', refresh)
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh) }
+  }, [])
+
+  useEffect(() => {
+    if (!session || inviteToken) return
     let active = true
     const token = session.access_token
     const userId = session.user.id
@@ -278,20 +312,32 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
           setVerified({ token, access: 'mfa' })
           return
         }
-        const { data, error } = await client.from('memberships').select('role, organization_id, organizations!inner(slug)')
-          .eq('active', true).eq('organizations.slug', 'streaming-by-ivanovich').maybeSingle()
+        const { data: invitationState, error: invitationError } = await client.rpc('my_independent_admin_state')
+        if (invitationError) throw invitationError
+        if (!active) return
+        if (['pending','active'].includes(invitationState) && assurance.currentLevel !== 'aal2') {
+          setVerified({ token, access: assurance.nextLevel === 'aal2' ? 'mfa' : 'enroll' })
+          return
+        }
+        if (invitationState === 'pending') {
+          setVerified({ token, access: 'invited' })
+          return
+        }
+        const { data, error } = await client.from('memberships').select('role, organization_id').eq('active', true).maybeSingle()
         if (error) throw error
+        const { data: owner, error: ownerError } = await client.rpc('is_platform_owner')
+        if (ownerError) throw ownerError
         if (!active) return
         const resolvedRole = data?.role === 'super_admin' || data?.role === 'manager' ? data.role : undefined
         setVerified({ token, identity, access: resolvedRole ? 'allowed' : 'denied', role: resolvedRole,
-          organization: data?.organization_id, mfaConfigured: assurance.nextLevel === 'aal2' })
+          organization: data?.organization_id, mfaConfigured: assurance.nextLevel === 'aal2', platformOwner: owner === true })
       } catch {
         if (active) setVerified({ token, access: 'error' })
       }
     }
     void verifyAccess()
     return () => { active = false }
-  }, [session, client, retry])
+  }, [session, client, retry, inviteToken])
 
   async function signOut() {
     setMessage('')
@@ -316,13 +362,33 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
     }
   }
 
+  async function redeemInvitation() {
+    if (!inviteToken || session || redeeming) return
+    setRedeeming(true); setMessage('')
+    try {
+      const { error } = await client.auth.verifyOtp({ token_hash: inviteToken, type: 'invite' })
+      if (error) throw error
+      setInviteToken(undefined)
+      setRetry(n => n + 1)
+    } catch { setMessage('Lien invalide, utilisé ou expiré. Demandez une nouvelle invitation.') }
+    finally { setRedeeming(false) }
+  }
+
   const identity = session && sessionIdentity(session)
   const authorization = verified && session && (verified.token === session.access_token ||
     (verified.access === 'allowed' && Boolean(identity) && verified.identity === identity)) ? verified : undefined
-  const { access = 'checking', role, organization, mfaConfigured } = authorization ?? {}
+  const { access = 'checking', role, organization, mfaConfigured, platformOwner } = authorization ?? {}
   const logout = <button className="text-button" onClick={() => void signOut()}>Se déconnecter</button>
   if (session === undefined || recoveryPending) return <AuthPanel title="Vérification de la session"><p role="status">Chargement…</p></AuthPanel>
+  if (inviteToken) return <AuthPanel title="Invitation administrateur">
+    <p>{session ? 'Déconnectez le compte actuel avant d’accepter cette invitation.' : 'Acceptez uniquement une invitation reçue directement du propriétaire.'}</p>
+    {session ? logout : <button type="button" disabled={redeeming} onClick={() => void redeemInvitation()}>Accepter l’invitation</button>}
+    <button type="button" className="text-button" disabled={redeeming} onClick={() => setInviteToken(undefined)}>Annuler</button>
+    <p role="status">{message}</p>
+  </AuthPanel>
   if (!session) return <Credentials client={client} initialMessage={message} />
+  if (access === 'enroll') return <AuthPanel title="Sécuriser votre compte"><p>La double authentification est obligatoire pour votre espace indépendant.</p><FactorForm client={client} enroll onVerified={() => setRetry(n => n + 1)} />{logout}</AuthPanel>
+  if (access === 'invited') return <AuthPanel title="Créer votre espace"><AcceptInvitation client={client} onDone={() => setRetry(n => n + 1)} />{logout}</AuthPanel>
   if (access === 'mfa') {
     return <AuthPanel title="Double authentification"><FactorForm client={client} onVerified={() => setRetry(n => n + 1)} />{logout}<p role="status">{message}</p></AuthPanel>
   }
@@ -340,9 +406,9 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
   if (recovery) return <AuthPanel title="Choisir un nouveau mot de passe"><PasswordForm client={client} recovery onSaved={() => void signOut()} />{logout}<p role="status">{message}</p></AuthPanel>
 
   return (
-    <App management={(online, report, route) => <Suspense fallback={<p role="status">Chargement des données métier…</p>}><Management key={organization} db={client} org={organization} administrator={role === 'super_admin'} online={online} report={report} route={route} /></Suspense>} account={
+    <App key={organization + ':' + session.user.id} management={(online, report, route) => <Suspense fallback={<p role="status">Chargement des données métier…</p>}><Management key={organization} db={client} org={organization} administrator={role === 'super_admin'} platformOwner={platformOwner} online={online} report={report} route={route} /></Suspense>} account={
       <div className="account-section">
-        <p>{role === 'super_admin' ? 'Super administrateur' : 'Gestionnaire'} · {session.user.email}</p>
+        <p>{platformOwner ? 'Propriétaire de la plateforme' : role === 'super_admin' ? 'Administrateur indépendant' : 'Gestionnaire'} · {session.user.email}</p>
         <details><summary>Mot de passe et sécurité</summary>
           <PasswordForm client={client} recovery={false} onSaved={() => {}} />
           {mfaConfigured
