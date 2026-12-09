@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { dashboardTotals, overview } from '../src/management/overview.ts'
+import type { Client } from '../src/management/data.ts'
 import type { Payment } from '../src/management/finance.ts'
 
 test('le bilan à Douala distingue les périodes, remboursements et indicateurs courants', () => {
@@ -8,9 +9,22 @@ test('le bilan à Douala distingue les périodes, remboursements et indicateurs 
     id, occurred_at, amount_xaf, status, period_id, subscription_id: 'contrat', reference: id, method: 'cash',
     transaction_reference: null, refunded_payment_id: null, actor_label: 'Fixture', notes: null,
   })
+  const customer = (id: string, created_at: string, deleted_at: string | null = null, erased_at: string | null = null): Client => ({
+    id, created_at, deleted_at, erased_at, reference: id, full_name: 'Fixture', phone: null,
+    whatsapp: null, whatsapp_normalized: null, phone_normalized: null, country: 'CM',
+    email: null, notes: null, archived_at: null, updated_at: created_at,
+  })
   const input = {
-    clients: [], groups: [], subscriptions: [], periods: [], allPeriods: [], notices: [], receipts: [], timeZone: 'UTC',
-    signupMonths: [{ month: '2025-12', total: 3 }, { month: '2026-01', total: 2 }],
+    clients: [
+      customer('1', '2025-12-01T08:00:00Z'),
+      customer('2', '2025-12-31T22:59:00Z'),
+      customer('3', '2025-12-06T08:00:00Z'),
+      customer('4', '2025-12-31T23:00:00Z'),
+      customer('5', '2026-01-02T08:00:00Z'),
+      customer('corbeille', '2026-01-01T08:00:00Z', '2026-01-02T08:00:00Z'),
+      customer('anonymisé', '2025-12-06T08:00:00Z', '2025-12-12T08:00:00Z', '2025-12-14T08:00:00Z'),
+    ],
+    groups: [], subscriptions: [], periods: [], allPeriods: [], notices: [], receipts: [], timeZone: 'UTC',
     payments: [
       receipt('initial', '2025-12-31T22:59:00Z', 600, 'partially_paid'),
       receipt('solde', '2025-12-31T23:00:00Z', 400, 'paid'),
