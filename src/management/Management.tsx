@@ -1,3 +1,4 @@
+import type { DeleteRecord } from './DeleteControl'
 import { useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { MenuRow } from '../Interface'
@@ -136,6 +137,7 @@ export function Management({ db, org, administrator, platformOwner = false, onli
       feedback = result.skipped ? 'Certaines fiches protégées ou déjà traitées ont été ignorées.' : ''
     }, () => feedback)
   }
+  const remove: DeleteRecord | undefined = administrator ? (entity,target,phrase,reason)=>mutate(async()=>{ const {error:problem}=await db.rpc('delete_business_record',{org,entity,target,phrase,reason}); if(problem)throw problem },()=> 'Suppression confirmée.') : undefined
   const financialWrite = (operation: string, request_id: string, details: Record<string, unknown>) => mutate(async () => {
     const { error: problem } = await db.rpc(operation, { target_org: org, request_id, details })
     if (problem) throw problem
@@ -212,14 +214,14 @@ export function Management({ db, org, administrator, platformOwner = false, onli
     {route === 'corbeille' && administrator && <ClientTrash clients={data.clients} busy={busy} restore={trash} purge={purge} />}
     {clientRoute && <Clients key={route} route={route} selection={clientSelection} {...data} administrator={administrator}
       busy={busy} save={saveClient} archive={archive} trash={trash} />}
-    {subscriptionRoute && <Subscriptions key={route} route={route} selection={subscriptionSelection} {...data} now={now} onRenew={setRenewing} today={today} busy={busy} saveClient={saveClient} save={values => mutate(async () => {
+    {subscriptionRoute && <Subscriptions key={route} route={route} selection={subscriptionSelection} {...data} now={now} onRenew={setRenewing} today={today} busy={busy} saveClient={saveClient} remove={remove} save={values => mutate(async () => {
       const { error: problem } = await db.rpc('save_subscription_at', { target_org: org, ...values })
       if (problem) throw problem
     })} />}
-    {paymentRoute && <Finance key={route} route={route} data={{ ...data, periods: data.allPeriods }} payments={data.payments} stamp={stamp} busy={busy} write={(request, details) => financialWrite('record_payment', request, details)} correction={correction} />}
+    {paymentRoute && <Finance key={route} route={route} data={{ ...data, periods: data.allPeriods }} payments={data.payments} stamp={stamp} busy={busy} write={(request, details) => financialWrite('record_payment', request, details)} correction={correction} remove={remove} />}
     {(route === 'renouvellements' || route === 'historique-renouvellements') && <Renewals key={route} historyOnly={route === 'historique-renouvellements'} {...data} administrator={administrator} current={data.periods} periods={data.allPeriods}
       selected={renewing} onSelect={setRenewing} today={today} stamp={stamp} busy={busy} write={(request, details) => financialWrite('renew_subscription', request, details)} correction={correction} />}
-    {(route === 'depenses' || route === 'nouvelle-depense') && administrator && <Expenses key={route} creating={route === 'nouvelle-depense'} {...data} periods={data.allPeriods} stamp={stamp} busy={busy} write={(request, details) => financialWrite('record_expense', request, details)} />}
+    {(route === 'depenses' || route === 'nouvelle-depense') && administrator && <Expenses key={route} creating={route === 'nouvelle-depense'} {...data} periods={data.allPeriods} stamp={stamp} busy={busy} write={(request, details) => financialWrite('record_expense', request, details)} remove={remove} />}
     {route === 'appareils-push' && <PushSettings db={db} org={org} />}
     {route === 'notifications' && <Reminders {...data} now={data.quotedAt} busy={busy} mark={(id, archive) => mutate(async () => {
       const { error: problem } = await db.rpc('update_notification_receipts', { target_org: org, target_notification: id, archive })
@@ -249,7 +251,7 @@ export function Management({ db, org, administrator, platformOwner = false, onli
     {(route === 'calendrier' || route.startsWith('cal-')) && <Calendar key={route} data={data} selected={route.startsWith('cal-') ? route.slice(4) : undefined} />}
     {route === 'statistiques' && administrator && <Statistics data={data} payments={data.payments} expenses={data.expenses} />}
     {(route === 'journal' || route === 'sauvegardes') && administrator && <Administration key={route} view={route} db={db} org={org} {...data} refreshed={() => setReload(value => value + 1)} />}
-    {(route === 'catalogue' || route === 'promotions') && <Catalog key={route} promotionsOnly={route === 'promotions'} {...data} administrator={administrator} busy={busy}
+    {(route === 'catalogue' || route === 'promotions') && <Catalog key={route} promotionsOnly={route === 'promotions'} {...data} administrator={administrator} busy={busy} remove={remove}
       save={(table, values, entry) => mutate(() => saveRow(db, org, table, values, entry))} />}
   </>
 }
