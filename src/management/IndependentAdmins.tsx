@@ -28,7 +28,7 @@ export function IndependentAdmins({ db }: { db: SupabaseClient }) {
     } catch (error) { setListError(message(error)) }
     finally { setLoading(false) }
   }, [db])
-  useEffect(() => { void reload() }, [reload])
+  useEffect(() => { const timer = window.setTimeout(() => void reload(), 0); return () => window.clearTimeout(timer) }, [reload])
 
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
