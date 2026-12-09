@@ -20,9 +20,9 @@ before(async () => {
     create role service_role;
     create schema auth;
     grant usage on schema auth to anon, authenticated;
-    create table auth.users (id uuid primary key, email_confirmed_at timestamptz default now(), is_anonymous boolean not null default false);
+    create table auth.users (id uuid primary key, email_confirmed_at timestamptz default now(), is_anonymous boolean not null default false, email text, encrypted_password text, last_sign_in_at timestamptz);
     create table auth.mfa_factors (user_id uuid references auth.users, status text);
-    create table auth.sessions (id uuid primary key, user_id uuid references auth.users);
+    create table auth.sessions (id uuid primary key, user_id uuid references auth.users, created_at timestamptz default clock_timestamp());
     create function auth.jwt() returns jsonb language sql stable as
       $$ select nullif(current_setting('request.jwt.claims', true), '')::jsonb $$;
     create function auth.uid() returns uuid language sql stable as
@@ -37,7 +37,7 @@ before(async () => {
   organization = rows[0]!.id
   for (const user of [admin, manager, outsider, otherAdmin]) {
     await db.query('insert into auth.users(id) values ($1)', [user])
-    await db.query('insert into auth.sessions values ($1, $1)', [user])
+    await db.query('insert into auth.sessions(id,user_id) values ($1, $1)', [user])
   }
   await db.query("insert into public.organizations (id, slug, name) values ($1, 'test-other', 'Autre espace')", [otherOrg])
   await db.query(`insert into public.memberships (organization_id, user_id, role)
@@ -219,7 +219,7 @@ test('la corbeille exige un super administrateur et conserve la fiche', async ()
   const { id, updated_at: timestamp } = customers[0]!
   const call = 'select public.set_client_trash($1,$2,$3,$4)'
   await asUser(manager, () => assert.rejects(db.query(call, [organization, id, true, timestamp]), { code: '42501' }))
-  await db.query('insert into auth.sessions values ($1,$1)', [admin])
+  await db.query('insert into auth.sessions(id,user_id) values ($1,$1)', [admin])
   await asUser(admin, () => db.query(call, [organization, id, true, timestamp]), 'aal2')
   await asUser(manager, async () => assert.equal((await db.query('select * from public.clients where id=$1', [id])).rows.length, 0))
   const restored = (await db.query<{ updated_at: string }>('select updated_at::text from public.clients where id=$1 and deleted_at is not null', [id])).rows[0]!
@@ -653,4 +653,45 @@ test('clôture confirmée avant corbeille : autorisations, paiements et restaura
   await asUser(admin, () => db.query('select public.set_client_trash($1,$2,false,$3)',[organization,customer.id,moved.updated_at]),'aal2')
   assert.equal((await db.query('select id from public.clients where id=$1 and deleted_at is null',[customer.id])).rows.length,1)
   assert.deepEqual((await db.query('select administrative_status from public.subscriptions where id=$1',[period.subscription_id])).rows,[{administrative_status:'cancelled'}])
+})
+
+test('phase 11 : invitations, MFA, séparation des espaces, sauvegardes et suspension', async () => {
+  await db.exec(await readFile(new URL('../supabase/phase11/independent_admins.sql', import.meta.url), 'utf8'))
+  const invited = '00000000-0000-4000-8000-000000000099'
+  const create = "select public.reserve_admin_invitation('Invité fictif','phase11@example.invalid',null) as id"
+  await asUser(null, () => assert.rejects(db.query(create), {code:'42501'}))
+  await asUser(manager, () => assert.rejects(db.query(create), {code:'42501'}))
+  await asUser(otherAdmin, () => assert.rejects(db.query(create), {code:'42501'}))
+  const invitation = (await asUser(admin, () => db.query<{id:string}>(create), 'aal2')).rows[0]!.id
+  await db.query("insert into auth.users(id,email,encrypted_password) values($1,'phase11@example.invalid','synthetic-password-hash')",[invited])
+  await db.query('insert into auth.sessions(id,user_id) values($1,$1)',[invited])
+  await asUser(admin, () => assert.rejects(db.query('select public.bind_admin_invitation($1,$2)',[invitation,invited]),{code:'42501'}),'aal2')
+  await db.query('select private.bind_admin_invitation($1,$2)',[invitation,invited])
+  await asUser(invited, () => assert.rejects(db.query('select public.accept_admin_invitation()'),{code:'42501'}))
+  await db.query("insert into auth.mfa_factors values($1,'verified')",[invited])
+  const org=(await asUser(invited,()=>db.query<{id:string}>('select public.accept_admin_invitation() as id'),'aal2')).rows[0]!.id
+  assert.notEqual(org,organization)
+  await asUser(invited,async()=>{
+    assert.equal((await db.query('select * from public.clients')).rows.length,0)
+    assert.equal((await db.query('select * from public.services')).rows.length,6)
+    assert.equal((await db.query('select * from public.reminder_rules')).rows.length,3)
+    assert.equal((await db.query('select * from public.message_templates')).rows.length,4)
+    await assert.rejects(db.query(create),{code:'42501'})
+    await assert.rejects(db.query('select public.platform_admin_list()'),{code:'42501'})
+    await assert.rejects(db.query('select public.export_business_backup($1)',[organization]),{code:'42501'})
+    await assert.rejects(db.query("select public.manage_push_device($1,'list','{}')",[organization]),{code:'42501'})
+    await assert.rejects(db.query("insert into public.clients(organization_id,full_name,phone) values($1,'Interdit','699000099')",[organization]),{code:'42501'})
+    await db.query("insert into public.clients(organization_id,full_name,phone) values($1,'Client indépendant','699000099')",[org])
+    await assert.rejects(db.query('select public.accept_admin_invitation()'),{code:'42501'})
+  },'aal2')
+  await asUser(admin,async()=>{
+    assert.equal((await db.query('select * from public.clients where organization_id=$1',[org])).rows.length,0)
+    await db.query("select public.set_independent_admin_status($1,'suspended')",[invitation])
+  },'aal2')
+  await asUser(invited,async()=>assert.equal((await db.query('select * from public.clients')).rows.length,0),'aal2')
+  await asUser(admin,()=>db.query("select public.set_independent_admin_status($1,'active')",[invitation]),'aal2')
+  await asUser(invited,async()=>assert.equal((await db.query('select * from public.clients')).rows.length,0),'aal2')
+  await db.query('update auth.sessions set created_at=clock_timestamp() where user_id=$1',[invited])
+  await asUser(invited,async()=>assert.equal((await db.query('select * from public.clients')).rows.length,1),'aal2')
+  await asUser(invited,async()=>assert.equal((await db.query('select * from public.clients')).rows.length,0),'aal1')
 })
