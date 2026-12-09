@@ -30,7 +30,7 @@ before(async () => {
   `)
   const migration = new URL('../supabase/migrations/20261208213109_foundation.sql', import.meta.url)
   await db.exec(await readFile(migration, 'utf8'))
-  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261208224724_automated_reminders.sql', '20261208224727_web_push.sql']) {
+  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261209043248_automated_reminders.sql', '20261209043255_web_push.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'))
   }
   const { rows } = await db.query<{ id: string }>("select id from public.organizations where slug = 'streaming-by-ivanovich'")

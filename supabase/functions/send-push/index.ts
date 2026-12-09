@@ -18,22 +18,13 @@ async function matchesSecret(input: string, expected: string) {
 
 Deno.serve(async request => {
   if (request.method !== 'POST') return reply(405, { error: 'method' })
-  if (!await matchesSecret(request.headers.get('X-Ivanovich-Cron') ?? '', Deno.env.get('PUSH_CRON_SECRET') ?? '')) {
-    return reply(401, { error: 'unauthorized' })
-  }
   const url = Deno.env.get('SUPABASE_URL')
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-  const vapid = {
-    subject: Deno.env.get('VAPID_SUBJECT') ?? '',
-    publicKey: Deno.env.get('VAPID_PUBLIC_KEY') ?? '',
-    privateKey: Deno.env.get('VAPID_PRIVATE_KEY') ?? '',
-  }
-  if (!url || !key || !/^(mailto:|https:\/\/).+/.test(vapid.subject)
-    || !/^B[A-Za-z0-9_-]{86}$/.test(vapid.publicKey) || !/^[A-Za-z0-9_-]{43}$/.test(vapid.privateKey)) {
-    return reply(503, { error: 'configuration' })
-  }
+  if (!url || !key) return reply(503, { error: 'configuration' })
+  const candidate = request.headers.get('X-Ivanovich-Cron') ?? ''
+  if (candidate.length < 32 || candidate.length > 512) return reply(401, { error: 'unauthorized' })
 
-  async function rpc(name: 'claim_push' | 'finish_push', data: Record<string, unknown>) {
+  async function rpc(name: 'claim_push' | 'finish_push' | 'push_runtime_config' | 'initialize_push_vapid', data: Record<string, unknown>) {
     const response = await fetch(new URL('/rest/v1/rpc/' + name, url), {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
       headers: { apikey: key!, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
@@ -44,6 +35,20 @@ Deno.serve(async request => {
   }
 
   try {
+    const config = await rpc('push_runtime_config', {})
+    if (!await matchesSecret(candidate, config.ivanovich_push_cron_secret ?? '')) return reply(401, { error: 'unauthorized' })
+    const initialize = request.headers.get('X-Ivanovich-Initialize') === '1'
+    if (initialize) {
+      if (config.ivanovich_push_vapid) return reply(200, { initialized: true })
+      const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+      const jwk = await crypto.subtle.exportKey('jwk', pair.privateKey)
+      const raw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))
+      const publicKey = btoa(String.fromCharCode(...raw)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+      await rpc('initialize_push_vapid', { keys: { publicKey, privateKey: jwk.d } })
+      return reply(200, { initialized: true })
+    }
+    if (!config.ivanovich_push_vapid) return reply(503, { error: 'configuration' })
+    const vapid = { ...JSON.parse(config.ivanovich_push_vapid), subject: 'https://cqwlrlzhcphtygoctvvx.supabase.co' }
     const deliveries = await rpc('claim_push', {}) as Delivery[]
     const results = await Promise.allSettled(deliveries.map(async item => {
       const { status, retry } = await sendPush(item, vapid)
