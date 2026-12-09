@@ -339,10 +339,10 @@ test('Cron programme J-7, J-2 et J-0 à Douala puis publie une seule fois', asyn
   const reminders = await db.query<{ time: string }>(
     "select to_char(scheduled_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') as time from public.reminders where period_id=$1 and cancelled_at is null order by scheduled_at", [period],
   )
-  assert.deepEqual(reminders.rows.map(row => row.time), ['2028-06-24 08:00', '2028-06-29 08:00', '2028-06-30 23:00'])
-  await run('2028-06-24T07:59:59Z')
-  await run('2028-06-24T08:00:00Z')
-  await run('2028-06-24T08:01:00Z')
+  assert.deepEqual(reminders.rows.map(row => row.time), ['2028-06-23 08:00', '2028-06-28 08:00', '2028-06-30 23:00'])
+  await run('2028-06-23T07:59:59Z')
+  await run('2028-06-23T08:00:00Z')
+  await run('2028-06-23T08:01:00Z')
   const notification = await db.query<{ id: string; days_before: number }>(
     'select n.id, n.days_before from public.notifications n join public.reminders r on r.id=n.reminder_id where r.period_id=$1', [period],
   )
@@ -364,6 +364,13 @@ test('Cron programme J-7, J-2 et J-0 à Douala puis publie une seule fois', asyn
   )
   assert.deepEqual(after.rows.map(row => row.days_before), [7, 0])
   assert.equal((await db.query('select * from public.reminders where period_id=$1 and skip_reason=\'missed\'', [period])).rows.length, 1)
+  await db.query(`update public.reminders r set scheduled_at='2028-06-30T08:00:00Z'
+    from public.reminder_rules rule where rule.id=r.rule_id and r.period_id=$1 and rule.days_before=0`, [period])
+  await db.query(`select private.reconcile_reminders(p.organization_id,p.subscription_id,'2028-06-30T12:00:00Z')
+    from public.subscription_periods p where p.id=$1`, [period])
+  assert.equal((await db.query(`select r.id from public.reminders r join public.reminder_rules rule on rule.id=r.rule_id
+    where r.period_id=$1 and rule.days_before=0`, [period])).rows.length,1)
+
 })
 
 test('Une modification de l’horaire, une exception et une suspension replanifient les échéances', async () => {
@@ -372,9 +379,9 @@ test('Une modification de l’horaire, une exception et une suspension replanifi
   )).rows[0]!
   await db.query("update public.settings set time_zone='Africa/Abidjan' where organization_id=$1", [organization])
   await db.query("update public.reminder_rules set local_time='10:30' where organization_id=$1 and days_before=2", [organization])
-  let result = await db.query<{ id: string }>("select private.run_reminder_job_at('2028-06-24T08:00:00Z') as id")
+  let result = await db.query<{ id: string }>("select private.run_reminder_job_at('2028-06-23T08:00:00Z') as id")
   assert.equal((await db.query<{ status: string }>('select status from public.job_runs where id=$1', [result.rows[0]?.id])).rows[0]?.status, 'succeeded')
-  const updated = await db.query('select id from public.reminders where period_id=$1 and scheduled_at=$2 and cancelled_at is null', [current.id, '2028-06-29T09:30:00Z'])
+  const updated = await db.query('select id from public.reminders where period_id=$1 and scheduled_at=$2 and cancelled_at is null', [current.id, '2028-06-28T09:30:00Z'])
   assert.equal(updated.rows.length, 1)
   await db.query(`insert into public.reminder_overrides (organization_id,subscription_id,period_id,rule_id,scheduled_at)
     select $1,$2,$3,id,'2028-06-29T13:40:00Z' from public.reminder_rules where organization_id=$1 and days_before=2`,

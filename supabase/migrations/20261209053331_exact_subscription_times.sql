@@ -111,10 +111,10 @@ create trigger queue_exact_reminders after update of activation_at, expires_at o
   for each row when (old.activation_at is distinct from new.activation_at or old.expires_at is distinct from new.expires_at)
   execute function private.enqueue_reminders();
 
-create function private.reminder_due_at(deadline timestamptz, days integer, local_hour time, manual timestamptz)
+create function private.reminder_due_at(deadline timestamptz, civil_expiry date, days integer, local_hour time, manual timestamptz)
 returns timestamptz language sql stable set search_path = '' as $$
   select coalesce(manual,case when days=0 then deadline else
-    (((deadline at time zone 'Africa/Douala')::date-days)+local_hour) at time zone 'Africa/Douala' end)
+    ((civil_expiry-days)+local_hour) at time zone 'Africa/Douala' end)
 $$;
 
 create or replace function private.renew_subscription(org uuid, request uuid, details jsonb)
@@ -233,7 +233,7 @@ create or replace function private.reconcile_reminders(org uuid, sub_id uuid, ti
 returns void language sql security invoker set search_path = '' as $$
   with schedules as (
     select s.organization_id, s.id as subscription_id, p.id as period_id, rule.id as rule_id, p.expiration_date,
-      private.reminder_due_at(p.expires_at,rule.days_before,rule.local_time,override.scheduled_at) as scheduled_at,
+      private.reminder_due_at(p.expires_at,p.expiration_date,rule.days_before,rule.local_time,override.scheduled_at) as scheduled_at,
       p.activation_at as starts_at,
       override.scheduled_at is not null as overridden
     from public.subscriptions s
@@ -243,6 +243,11 @@ returns void language sql security invoker set search_path = '' as $$
     left join public.reminder_overrides override
       on (override.organization_id, override.period_id, override.rule_id) = (s.organization_id, p.id, rule.id)
     where s.organization_id = org and s.id = sub_id and s.administrative_status = 'open' and s.archived_at is null
+      and (rule.days_before <> 0 or override.scheduled_at is not null
+        or p.expiration_date = (p.expires_at at time zone 'Africa/Douala')::date
+        or not exists (select 1 from public.reminders previous
+          where previous.organization_id = s.organization_id and previous.period_id = p.id and previous.rule_id = rule.id
+            and previous.expiration_date = p.expiration_date and previous.published_at is not null))
   ), desired as materialized (
     select * from schedules where (overridden or scheduled_at >= starts_at)
       and scheduled_at >= tick - interval '24 hours'
@@ -272,7 +277,7 @@ returns boolean language sql stable set search_path = '' as $$
     where (p.organization_id, p.subscription_id, p.id) =
       (reminder.organization_id, reminder.subscription_id, reminder.period_id)
       and reminder.cancelled_at is null and rule.enabled and p.expiration_date = reminder.expiration_date
-      and reminder.scheduled_at = private.reminder_due_at(p.expires_at,rule.days_before,rule.local_time,o.scheduled_at)
+      and reminder.scheduled_at = private.reminder_due_at(p.expires_at,p.expiration_date,rule.days_before,rule.local_time,o.scheduled_at)
   )
 $$;
 

@@ -1,6 +1,6 @@
 # Phase 8 — Dates précises, rappels et sauvegardes
 
-Les périodes existantes conservent leur ancienne journée d’expiration incluse. L’échéance précise correspond au début du jour suivant dans le fuseau métier historique. Les périodes saisies depuis l’interface utilisent Africa/Douala, au format 24 heures. J-7 et J-2 suivent leur horaire configuré. J-0 suit l’instant d’expiration, sauf exception saisie sur la période. Les deux Cron et la déduplication existants restent en service.
+Les périodes existantes conservent leur ancienne journée d’expiration incluse. L’échéance précise correspond au début du jour suivant dans le fuseau métier historique. Les périodes saisies depuis l’interface utilisent Africa/Douala, au format 24 heures. J-7 et J-2 suivent leur horaire configuré et gardent leurs dates historiques sur les périodes existantes. J-0 suit l’instant d’expiration, sauf exception saisie sur la période. Les deux Cron et la déduplication existants restent en service.
 
 Le Push détaillé affiche le client, le service, la formule et l’échéance. Le mode confidentiel affiche un texte générique. Le lien ouvre la fiche après authentification. L’icône de l’application installée utilise le logo officiel.
 
