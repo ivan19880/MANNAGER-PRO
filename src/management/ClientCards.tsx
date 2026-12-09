@@ -34,7 +34,7 @@ export function ClientCard({ client, archive, trash, administrator, busy }: {
         <a className="blue" href={`#modifier-client-${client.reference}`}><Pencil size={19} /> Modifier le client</a>
         {client.archived_at ? <span className="blue unavailable" title="Désarchivez ce client pour créer un abonnement"><Plus size={19} /> Ajouter un abonnement</span>
           : <a className="blue" href={`#nouvel-abonnement-${client.reference}`}><Plus size={19} /> Ajouter un abonnement</a>}
-        {phone && <a className="green" href={`https://wa.me/${phone.slice(1)}`} target="_blank" rel="noreferrer"><MessageCircle size={19} /> Contacter sur WhatsApp</a>}
+        {phone && <a className="green" href={`#whatsapp-client-${client.reference}`}><MessageCircle size={19} /> Contacter sur WhatsApp</a>}
         <button type="button" className="orange" disabled={busy} onClick={() => { setFailed(false); setConfirmation('archive') }}><Archive size={19} />{client.archived_at ? 'Désarchiver le client' : 'Archiver le client'}</button>
         {administrator && <button type="button" className="red" disabled={busy} onClick={() => { setFailed(false); setConfirmation('trash') }}><Trash2 size={19} /> Déplacer vers la corbeille</button>}
       </div>

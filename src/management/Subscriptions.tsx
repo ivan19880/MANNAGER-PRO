@@ -84,7 +84,7 @@ export function Subscriptions({ subscriptions, periods, save, saveClient, onRene
           {subscription.notes && <p className="business-notes">{subscription.notes}</p>}
           <div className="business-actions">{!client?.deleted_at && <button type="button" onClick={() => setEditing(subscription.id)}>Modifier</button>}
             {subscription.administrative_status !== 'cancelled' && !subscription.archived_at && !client?.deleted_at && <a href="#renouvellements" onClick={() => onRenew(subscription.id)}>Renouveler</a>}
-            {client && !client.deleted_at && (client.whatsapp_normalized || client.phone_normalized) && <a href={`https://wa.me/${(client.whatsapp_normalized ?? client.phone_normalized)?.slice(1)}`} target="_blank" rel="noreferrer">WhatsApp</a>}
+            {client && !client.deleted_at && (client.whatsapp_normalized || client.phone_normalized) && <a href={`#whatsapp-abonnement-${subscription.reference}`}>Contacter sur WhatsApp</a>}
           </div>
           {remove && <DeleteControl title={subscription.reference} description="Les périodes, rappels et contacts liés seront supprimés. Les paiements et dépenses associés doivent être traités séparément." busy={data.busy} remove={async (phrase,reason)=>{const ok=await remove('subscriptions',subscription.id,phrase,reason);if(ok)location.hash='tous-abonnements';return ok}} />}
         </div>

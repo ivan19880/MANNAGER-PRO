@@ -98,7 +98,7 @@ function Dashboard({ summary }: { summary?: Overview }) {
       {summary?.upcoming.map(item => <div className="entry-with-action" key={item.reference}><RecordLink to={`abonnement-${item.reference}`} name={`${item.client} — ${item.group}`}
         subtitle={item.days === 0 ? 'Expire aujourd’hui' : `Expiration dans ${item.days} jour${item.days === 1 ? '' : 's'}`}
         meta={item.date} value={`J-${item.days}`} tone="orange" />
-        {item.phone && <a className="quick-contact" href={`https://wa.me/${item.phone.slice(1)}`} target="_blank" rel="noreferrer" aria-label={`WhatsApp · ${item.client}`}><MessageCircle size={20} aria-hidden="true" /></a>}
+        {item.phone && <a className="quick-contact" href={`#whatsapp-abonnement-${item.reference}-reminder`} aria-label={`WhatsApp · ${item.client}`}><MessageCircle size={20} aria-hidden="true" /></a>}
       </div>)}
       {!summary?.upcoming.length && <p className="card muted">{summary ? 'Aucune échéance dans les sept prochains jours.' : 'Échéances indisponibles.'}</p>}
     </div>

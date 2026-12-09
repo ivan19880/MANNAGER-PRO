@@ -19,6 +19,7 @@ import { Expenses, Finance } from './Finance'
 import { Renewals } from './Renewals'
 import { Calendar, Messages, Statistics } from './Planning'
 import type { Contact, Template } from './Planning'
+import { whatsappScope } from './whatsapp'
 import { PushSettings } from '../push/PushSettings'
 import { Reminders, ReminderSettings } from './Reminders'
 import type { Notice, Receipt, Reminder, ReminderOverride, Rule } from './Reminders'
@@ -246,7 +247,7 @@ export function Management({ db, org, administrator, platformOwner = false, onli
         const { error: problem } = await db.from('settings').update({ time_zone: timeZone }).eq('organization_id', org)
         if (problem) throw problem
       })} />}
-    {(route === 'whatsapp' || (route === 'modeles-whatsapp' && administrator)) && <Messages key={route} templatesOnly={route === 'modeles-whatsapp'} data={data} templates={data.templates} contacts={data.contacts} administrator={administrator} busy={busy}
+    {(route === 'whatsapp' || whatsappScope(route) || (route === 'modeles-whatsapp' && administrator)) && <Messages key={route} scope={whatsappScope(route)} templatesOnly={route === 'modeles-whatsapp'} data={data} templates={data.templates} contacts={data.contacts} administrator={administrator} busy={busy}
       update={(template, body) => mutate(() => saveRow(db, org, 'message_templates', { body }, template))}
       contact={(subscription, kind) => mutate(() => saveRow(db, org, 'contact_logs', { subscription_id: subscription, kind }))} />}
     {(route === 'calendrier' || route.startsWith('cal-')) && <Calendar key={route} data={data} selected={route.startsWith('cal-') ? route.slice(4) : undefined} />}

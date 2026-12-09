@@ -1,3 +1,5 @@
+import { whatsappScope } from './management/whatsapp'
+
 export const tabs = [
   { id: 'accueil', label: 'Accueil', icon: 'dashboard' },
   { id: 'clients', label: 'Clients', icon: 'users' },
@@ -26,11 +28,14 @@ const aliases: Record<string, string> = {
 export function currentRoute() {
   const id = location.hash.slice(1)
   if (id in aliases && Object.hasOwn(aliases, id)) return aliases[id]!
-  return tabs.some(tab => tab.id === id) || Object.hasOwn(parents, id) ||
+  return tabs.some(tab => tab.id === id) || Object.hasOwn(parents, id) || Boolean(whatsappScope(id)) ||
     /^(?:abonnement-SUB|client-IVN|modifier-client-IVN|nouvel-abonnement-IVN|paiement-PAY)-\d{6,}$/.test(id) || /^cal-\d{4}-\d{2}-\d{2}$/.test(id) ? id : 'accueil'
 }
 
 export function parentRoute(route: string) {
+  const scope = whatsappScope(route)
+  if (scope?.clientReference) return `client-${scope.clientReference}`
+  if (scope?.subscriptionReference) return `abonnement-${scope.subscriptionReference}`
   if (route.startsWith('abonnement-SUB-')) return 'tous-abonnements'
   if (route.startsWith('modifier-client-IVN-')) return route.slice('modifier-'.length)
   if (route.startsWith('nouvel-abonnement-IVN-')) return 'abonnements'

@@ -1,8 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { fillTemplate, whatsappUrl } from './planning'
-import type { Template } from './Planning'
-import { businessDate, unitLabels } from './data'
+import { businessDate } from './data'
 import type { Client, Group, Period, Subscription } from './data'
 import { doualaInput, doualaTimestamp } from './finance'
 
@@ -18,21 +16,9 @@ function localInstant(value: string, timeZone: string) {
   return new Intl.DateTimeFormat('fr-CM', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(value))
 }
 
-function messageUrl(client: Client | undefined, service: string, expiry: string, expired: boolean, templates: Template[], period?: Period) {
-  if (!client || client.deleted_at) return
-  const template = templates.find(item => item.kind === (expired ? 'expired' : 'reminder'))
-  if (!template) return
-  const phone = client.whatsapp_normalized ?? client.phone_normalized
-  if (!phone) return
-  return whatsappUrl(phone, fillTemplate(template.body, {
-    customer: client.full_name, service, expiration: expiry,
-    duration: period ? `${period.duration_quantity} ${unitLabels[period.duration_unit]}` : '',
-  }))
-}
-
-export function Reminders({ notices, receipts, reminders, subscriptions, clients, groups, rules, templates, periods, timeZone, now, busy, mark }: {
+export function Reminders({ notices, receipts, reminders, subscriptions, clients, groups, rules, timeZone, now, busy, mark }: {
   notices: Notice[]; receipts: Receipt[]; reminders: Reminder[]; subscriptions: Subscription[]; clients: Client[];
-  groups: Group[]; rules: Rule[]; templates: Template[]; periods: Period[]; timeZone: string; now: number; busy: boolean;
+  groups: Group[]; rules: Rule[]; timeZone: string; now: number; busy: boolean;
   mark: (id: string | null, archive: boolean) => Promise<boolean>
 }) {
   const [view, setView] = useState('all')
@@ -73,7 +59,9 @@ export function Reminders({ notices, receipts, reminders, subscriptions, clients
         const group = groupById.get(subscription?.group_id ?? '') ?? 'Abonnement'
         const receipt = receiptById.get(notice.id)
         const expiry = notice.deadline_at ? localInstant(notice.deadline_at, 'Africa/Douala') : notice.expiration_date
-        const whatsApp = notice.kind === 'reminder' ? messageUrl(client, group, expiry, expired(notice), templates, periods.find(item => item.subscription_id === notice.subscription_id)) : undefined
+        const reason = notice.kind === 'renewal' ? 'renewal' : notice.kind === 'reminder' ? (expired(notice) ? 'expired' : 'reminder') : 'custom'
+        const whatsApp = subscription && client && !client.deleted_at && (client.whatsapp_normalized || client.phone_normalized)
+          ? `#whatsapp-abonnement-${subscription.reference}-${reason}` : undefined
         const title = notice.kind === 'reminder' ? (notice.days_before === 0 ? 'À expiration' : `Échéance dans ${notice.days_before} jour${notice.days_before === 1 ? '' : 's'}`)
           : { payment: 'Nouveau paiement', refund: 'Remboursement', renewal: 'Renouvellement' }[notice.kind]
         return <details key={notice.id}>
@@ -90,7 +78,7 @@ export function Reminders({ notices, receipts, reminders, subscriptions, clients
             {notice.scheduled_at && <p>Prévue le {localInstant(notice.scheduled_at, timeZone)}</p>}
             <div className="business-actions">
               {subscription && <a href={`#abonnement-${subscription.reference}`}>Ouvrir l’abonnement</a>}
-              {whatsApp && <a href={whatsApp} target="_blank" rel="noreferrer">Préparer WhatsApp</a>}
+              {whatsApp && <a href={whatsApp}>Contacter sur WhatsApp</a>}
               {!receipt?.read_at && <button type="button" disabled={busy} onClick={() => void mark(notice.id, false)}>Marquer comme lue</button>}
               {!receipt?.archived_at && <button type="button" disabled={busy} onClick={() => void mark(notice.id, true)}>Archiver</button>}
             </div>

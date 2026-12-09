@@ -8,41 +8,38 @@ import type { Expense, Payment, Renewal } from './finance'
 import { netAmount } from './finance'
 import type { Reminder } from './Reminders'
 import { addDuration } from '../domain/subscription-dates'
-import { calendarFile, downloadText, fillTemplate, monthDays, whatsappUrl } from './planning'
+import { calendarFile, downloadText, monthDays, whatsappUrl } from './planning'
+import { defaultMessageKind, messageKinds, whatsappDraft } from './whatsapp'
+import type { MessageKind, WhatsAppScope } from './whatsapp'
 import type { CalendarEvent } from './planning'
 
 export type Template = { id: string; kind: 'reminder' | 'expired' | 'activation' | 'renewal'; body: string; updated_at: string }
 export type Contact = { id: string; subscription_id: string; kind: Template['kind']; created_at: string }
-const kinds = { reminder: 'Rappel', expired: 'Expiré', activation: 'Activation', renewal: 'Renouvellement' }
+const kinds = messageKinds
 
 type Business = {
   clients: Client[]; groups: Group[]; services: Service[]; subscriptions: Subscription[]; periods: Period[];
   allPeriods: Period[]; reminders: Reminder[]; renewals: Renewal[]; timeZone: string; quotedAt: number
 }
 
-export function Messages({ data, templates, contacts, administrator, busy, update, contact, templatesOnly }: {
-  data: Business; templates: Template[]; contacts: Contact[]; administrator: boolean; busy: boolean; templatesOnly: boolean;
+export function Messages({ data, templates, contacts, administrator, busy, update, contact, templatesOnly, scope }: {
+  data: Business; templates: Template[]; contacts: Contact[]; administrator: boolean; busy: boolean; templatesOnly: boolean; scope?: WhatsAppScope;
   update: (template: Template, body: string) => Promise<boolean>;
   contact: (subscription: string, kind: Template['kind']) => Promise<boolean>
 }) {
-  const [id, setId] = useState('')
-  const [kind, setKind] = useState<Template['kind']>('reminder')
+  const scopedSub = data.subscriptions.find(item => item.reference === scope?.subscriptionReference)
+  const live = data.clients.filter(item => !item.deleted_at && !item.erased_at)
+  const scopedClient = live.find(item => scope?.clientReference ? item.reference === scope.clientReference : item.id === scopedSub?.client_id)
+  const [clientId, setClientId] = useState(scopedClient?.id ?? '')
+  const [id, setId] = useState(scopedClient && scopedSub ? scopedSub.id : '')
+  const [kind, setKind] = useState<MessageKind>(() => scope?.kind ?? defaultMessageKind(
+    data.periods.find(item => item.subscription_id === scopedSub?.id)?.expires_at, data.quotedAt))
+  const [edited, setEdited] = useState<string | null>(null)
   const [copyFeedback, setCopyFeedback] = useState('')
   const [filter, setFilter] = useState('all')
-  const sub = data.subscriptions.find(item => item.id === id)
-  const period = data.periods.find(item => item.subscription_id === id)
-  const customer = data.clients.find(item => item.id === sub?.client_id && !item.deleted_at)
-  const service = data.groups.find(item => item.id === sub?.group_id)?.name ?? ''
-  const template = templates.find(item => item.kind === kind)
-  const body = template && customer && period ? fillTemplate(template.body, {
-    customer: customer.full_name, service, expiration: doualaDateTime(period.expires_at).slice(0, 10),
-    duration: `${period.duration_quantity} ${unitLabels[period.duration_unit]}`,
-  }) : ''
-  const phone = customer?.whatsapp_normalized ?? customer?.phone_normalized
-  const url = body && phone ? whatsappUrl(phone, body) : undefined
   const today = businessDate(data.timeZone, data.quotedAt)
   const soon = addDuration(today, 7, 'day')
-  const personal = data.subscriptions.filter(item => !item.archived_at && data.clients.some(c => c.id === item.client_id && !c.deleted_at))
+  const personal = data.subscriptions.filter(item => !item.archived_at && live.some(c => c.id === item.client_id))
   const latest = new Map<string, Contact>()
   for (const item of [...contacts].sort((a,b) => a.created_at.localeCompare(b.created_at))) latest.set(item.subscription_id, item)
   const toContact = personal.filter(item => {
@@ -50,29 +47,72 @@ export function Messages({ data, templates, contacts, administrator, busy, updat
     return item.administrative_status === 'open' && current && doualaDateTime(current.expires_at).slice(0,10) <= soon
       && (!latest.has(item.id) || (latest.get(item.id)?.created_at ?? '') < current.updated_at)
   })
-  const choices = filter === 'due' ? toContact : filter === 'contacted' ? personal.filter(item => latest.has(item.id)) : personal
+  const choices = scope ? data.subscriptions.filter(item => item.client_id === scopedClient?.id) :
+    filter === 'due' ? toContact : filter === 'contacted' ? personal.filter(item => latest.has(item.id)) : personal
+  const customerChoices = scope ? (scopedClient ? [scopedClient] : []) :
+    live.filter(item => filter === 'all' || choices.some(sub => sub.client_id === item.id))
+  const customer = customerChoices.find(item => item.id === clientId)
+  const subscriptions = choices.filter(item => item.client_id === customer?.id)
+  const sub = subscriptions.find(item => item.id === id)
+  const period = data.periods.find(item => item.subscription_id === sub?.id)
+  const group = data.groups.find(item => item.id === sub?.group_id)
+  const service = group?.name ?? ''
+  const template = templates.find(item => item.kind === kind)
+  const ready = Boolean(customer && (kind === 'custom' || (sub && period && group && template)))
+  const initial = ready ? whatsappDraft(kind, template?.body, {
+    customer: customer?.full_name ?? '', service, expiration: period ? doualaDateTime(period.expires_at).slice(0, 10) : '',
+    duration: period ? `${period.duration_quantity} ${unitLabels[period.duration_unit]}` : '',
+  }) : ''
+  const body = ready ? edited ?? initial : ''
+  const phone = customer?.whatsapp_normalized ?? customer?.phone_normalized
+  const url = ready && body.trim() && phone ? whatsappUrl(phone, body) : undefined
+  function resetDraft() { setEdited(null); setCopyFeedback('') }
+  function selectSubscription(value: string) {
+    setId(value)
+    setKind(defaultMessageKind(data.periods.find(item => item.subscription_id === value)?.expires_at, data.quotedAt))
+    resetDraft()
+  }
 
   return <section id="whatsapp" className="panel business-panel">
     <h1>{templatesOnly ? 'Modèles WhatsApp' : 'Messages WhatsApp'}</h1>
     {!templatesOnly && <>
-    <div className="business-filters">
-      <label>Groupe<select value={filter} onChange={event => { setFilter(event.target.value); setId('') }}>
+    {scope && !scopedClient && <p className="card muted" role="alert">Fiche client indisponible.</p>}
+    <div className="business-form">
+      {!scope && <label>Groupe<select value={filter} onChange={event => { setFilter(event.target.value); setClientId(''); selectSubscription('') }}>
         <option value="all">Tous</option><option value="due">À relancer ({toContact.length})</option><option value="contacted">Déjà contactés ({latest.size})</option>
+      </select></label>}
+      <label>Client<select value={customer?.id ?? ''} disabled={Boolean(scope)} onChange={event => {
+        const next = event.target.value
+        setClientId(next)
+        const matching = choices.filter(item => item.client_id === next)
+        selectSubscription(matching.length === 1 ? matching[0].id : '')
+      }}>
+        <option value="">Choisir un client</option>{customerChoices.map(item => <option value={item.id} key={item.id}>{item.full_name} · {item.reference}</option>)}
       </select></label>
-      <label>Client et abonnement<select value={id} onChange={event => { setId(event.target.value); setCopyFeedback('') }}>
-        <option value="">Choisir une fiche</option>{choices.map(item => <option value={item.id} key={item.id}>{data.clients.find(c => c.id === item.client_id)?.full_name} · {item.reference}</option>)}
+      {customer && <small>Numéro WhatsApp : {phone ?? 'Non renseigné'}</small>}
+      <label>Abonnement concerné<select value={sub?.id ?? ''} disabled={!customer} onChange={event => selectSubscription(event.target.value)}>
+        <option value="">Choisir un abonnement (facultatif pour un message personnalisé)</option>
+        {subscriptions.map(item => <option key={item.id} value={item.id}>{data.groups.find(g => g.id === item.group_id)?.name ?? 'Abonnement'} · {item.reference}{item.archived_at ? ' · Archivé' : ''}</option>)}
       </select></label>
-      <label>Modèle<select value={kind} onChange={event => { setKind(event.target.value as Template['kind']); setCopyFeedback('') }}>
-        {Object.entries(kinds).map(([value,label]) => <option value={value} key={value}>{label}</option>)}
+      <label>Motif du message<select value={kind} onChange={event => { setKind(event.target.value as MessageKind); resetDraft() }}>
+        {Object.entries(messageKinds).map(([value,label]) => <option value={value} key={value}>{label}</option>)}
       </select></label>
+      {period && <p className="muted">Expiration de la période actuelle : {doualaDateTime(period.expires_at).replace('T', ' à ')}</p>}
+      {customer && kind !== 'custom' && !ready && <p className="muted" role="status">{!sub ? 'Choisissez l’abonnement concerné.' : !template ? 'Ce modèle est indisponible dans les réglages.' : 'Les informations de la période sont indisponibles.'}</p>}
+      {ready && <>
+        <label>Aperçu modifiable<textarea rows={9} value={body} onChange={event => { setEdited(event.target.value); setCopyFeedback('') }} /></label>
+        <div className="business-actions">
+          {url ? <a className="primary" href={url} target="_blank" rel="noreferrer">Ouvrir WhatsApp</a> : <p className="muted">{!body.trim() ? 'Saisissez un message.' : 'Numéro WhatsApp invalide ou manquant.'}</p>}
+          <button type="button" disabled={!body.trim()} onClick={() => { void (navigator.clipboard?.writeText(body) ?? Promise.reject()).then(() => setCopyFeedback('Message copié.')).catch(() => setCopyFeedback('Copie indisponible. Sélectionnez le texte.')) }}>Copier</button>
+          <button type="button" onClick={resetDraft}>Réinitialiser</button>
+        </div>
+        <small>WhatsApp s’ouvre avec le brouillon. Vérifiez le destinataire et envoyez vous-même le message.</small>
+        {kind !== 'custom' && sub && <button type="button" disabled={busy || !url} onClick={() => void contact(sub.id, kind)}>Marquer comme contacté après envoi</button>}
+        <p role="status">{copyFeedback}</p>
+      </>}
     </div>
-    {body && <><pre className="business-notes planning-message">{body}</pre><div className="business-actions">
-      {url && <a href={url} target="_blank" rel="noreferrer">Ouvrir le brouillon WhatsApp</a>}
-      <button type="button" onClick={() => { void (navigator.clipboard?.writeText(body) ?? Promise.reject()).then(() => setCopyFeedback('Message copié.')).catch(() => setCopyFeedback('Copie indisponible. Sélectionnez le texte.')) }}>Copier</button>
-      <button type="button" disabled={busy} onClick={() => void contact(id, kind)}>Marquer comme contacté</button>
-    </div><p role="status">{copyFeedback}</p></>}
     {sub && <details><summary>Historique des contacts</summary><ul className="business-detail">
-      {contacts.filter(item => item.subscription_id === id).sort((a,b) => b.created_at.localeCompare(a.created_at)).map(item =>
+      {contacts.filter(item => item.subscription_id === sub.id).sort((a,b) => b.created_at.localeCompare(a.created_at)).map(item =>
         <li key={item.id}>{kinds[item.kind]} · {new Date(item.created_at).toLocaleString('fr-CM', { timeZone: data.timeZone })}</li>)}
     </ul></details>}
     </>}

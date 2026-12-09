@@ -100,7 +100,7 @@ export function Clients({ clients, subscriptions, periods, payments, renewals, s
               {!customer.deleted_at && <><button type="button" onClick={() => setEditing(customer.id)}>Modifier</button>
               <button type="button" onClick={() => setConfirm({ id: customer.id, action: 'archive' })}>{customer.archived_at ? 'Désarchiver' : 'Archiver'}</button></>}
               {administrator && <button type="button" onClick={() => setConfirm({ id: customer.id, action: 'trash' })}>{customer.deleted_at ? 'Sortir de la corbeille' : 'Mettre à la corbeille'}</button>}
-              {phone && <a href={`https://wa.me/${phone.slice(1)}`} target="_blank" rel="noreferrer"><Phone size={15} /> WhatsApp</a>}
+              {phone && <a href={`#whatsapp-client-${customer.reference}`}><Phone size={15} /> Contacter sur WhatsApp</a>}
             </div>
             {confirm?.id === customer.id && <div className="business-actions" role="group" aria-label="Confirmation">
               <span>{confirm.action === 'trash' ? (customer.deleted_at ? 'Restaurer cette fiche ?' : 'Mettre cette fiche à la corbeille ? Les abonnements non expirés seront clôturés et les rappels annulés. Les paiements seront conservés. Restaurer la fiche ne réactivera pas ces abonnements.') : (customer.archived_at ? 'Désarchiver cette fiche ?' : 'Archiver cette fiche et conserver son historique ?')}</span>
