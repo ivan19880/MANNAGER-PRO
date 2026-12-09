@@ -1,3 +1,5 @@
+import { DeleteControl } from './DeleteControl'
+import type { DeleteRecord } from './DeleteControl'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { ReferenceIcon } from '../ReferenceIcon'
@@ -9,10 +11,10 @@ type Table = 'services' | 'service_groups' | 'service_plans' | 'promotions'
 type SaveCatalog = (table: Table, values: Record<string, unknown>, entry?: Entry) => Promise<boolean>
 type Editor = { table: Table; parent?: string; entry?: Entry }
 
-export function Catalog({ services, groups, plans, promotions, prices, administrator, busy, save, promotionsOnly }: {
+export function Catalog({ services, groups, plans, promotions, prices, administrator, busy, save, promotionsOnly, remove }: {
   services: Service[]; groups: Group[]; plans: Plan[]; promotions: Promotion[]; prices: ReferencePrice[]
   administrator: boolean; busy: boolean; promotionsOnly: boolean
-  save: SaveCatalog
+  save: SaveCatalog; remove?: DeleteRecord
 }) {
   const [editor, setEditor] = useState<Editor>()
   const [filter, setFilter] = useState('')
@@ -38,6 +40,7 @@ export function Catalog({ services, groups, plans, promotions, prices, administr
         <strong>{groups.find(group => group.id === promotion.group_id)?.name} · {plans.find(plan => plan.id === promotion.plan_id)?.name}</strong>
         <small>{money(promotion.price_xaf)} · {new Date(promotion.starts_at).toLocaleDateString('fr-FR', { timeZone: 'Africa/Douala' })} → {new Date(promotion.ends_at).toLocaleDateString('fr-FR', { timeZone: 'Africa/Douala' })}{!promotion.enabled && ' · Désactivée'}</small>
         {administrator && <button className="outline" type="button" onClick={() => setEditor({ table: 'promotions', entry: promotion })}>Modifier la promotion</button>}
+        {remove && <DeleteControl title="Promotion" description="La promotion sera retirée du catalogue. Les tarifs historiques seront conservés." busy={busy} remove={(phrase,reason)=>remove('promotions',promotion.id,phrase,reason)} />}
       </div>)}
     </div>
   </section>
@@ -59,6 +62,7 @@ export function Catalog({ services, groups, plans, promotions, prices, administr
             <button type="button" onClick={() => setEditor({ table: 'services', entry: service })}>Modifier le service</button>
             <button type="button" onClick={() => setEditor({ table: 'service_groups', parent: service.id })}>Ajouter un sous-groupe</button>
           </div>}
+          {remove && <DeleteControl title={service.name} description="Supprime uniquement un service sans dépendances." busy={busy} remove={(phrase,reason)=>remove('services',service.id,phrase,reason)} />}
           {groups.filter(group => group.service_id === service.id).map(group => <details key={group.id}>
             <summary><strong>{group.name}</strong><span>{group.available && service.available ? 'Disponible' : 'Indisponible'}</span></summary>
             <div className="business-detail">
@@ -66,6 +70,7 @@ export function Catalog({ services, groups, plans, promotions, prices, administr
                 <button type="button" onClick={() => setEditor({ table: 'service_groups', entry: group })}>Modifier le sous-groupe</button>
                 <button type="button" onClick={() => setEditor({ table: 'service_plans', parent: group.id })}>Ajouter une formule</button>
               </div>}
+              {remove && <DeleteControl title={group.name} description="Les sous-groupes utilisés restent protégés." busy={busy} remove={(phrase,reason)=>remove('service_groups',group.id,phrase,reason)} />}
               {!plans.some(plan => plan.group_id === group.id) && <p>Aucune formule configurée.</p>}
               {plans.filter(plan => plan.group_id === group.id).map(plan => <div className="business-detail" key={plan.id}>
                 <strong>{plan.name} · {plan.duration_quantity} {unitLabels[plan.duration_unit]} · {money(plan.price_xaf)}</strong>
@@ -74,9 +79,11 @@ export function Catalog({ services, groups, plans, promotions, prices, administr
                   <button type="button" onClick={() => setEditor({ table: 'service_plans', entry: plan })}>Modifier la formule</button>
                   <button type="button" onClick={() => setEditor({ table: 'promotions', parent: plan.id })}>Ajouter une promotion</button>
                 </div>}
+                {remove && <DeleteControl title={plan.name} description="Une formule liée à un abonnement ou à une promotion ne sera pas supprimée." busy={busy} remove={(phrase,reason)=>remove('service_plans',plan.id,phrase,reason)} />}
                 {promotions.filter(item => item.plan_id === plan.id).map(item => <div className="business-actions" key={item.id}>
                   <span>{money(item.price_xaf)} · {new Date(item.starts_at).toLocaleString('fr-CM', { timeZone: 'Africa/Douala' })} → {new Date(item.ends_at).toLocaleString('fr-CM', { timeZone: 'Africa/Douala' })}{!item.enabled && ' · Désactivée'}</span>
                   {administrator && <button type="button" onClick={() => setEditor({ table: 'promotions', entry: item })}>Modifier la promotion</button>}
+                  {remove && <DeleteControl title="Promotion" description="Retire cette promotion du catalogue." busy={busy} remove={(phrase,reason)=>remove('promotions',item.id,phrase,reason)} />}
                 </div>)}
               </div>)}
             </div>
