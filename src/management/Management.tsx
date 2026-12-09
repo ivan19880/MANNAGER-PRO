@@ -121,11 +121,11 @@ export function Management({ db, org, administrator, online, report, route }: {
   const archive: ClientAction = customer => mutate(() =>
     saveRow(db, org, 'clients', { archived_at: customer.archived_at ? null : new Date().toISOString() }, customer))
   const trash: ClientAction = customer => mutate(async () => {
-    const { error: problem } = await db.rpc('set_client_trash', {
-      target_org: org, customer: customer.id, move_to_trash: !customer.deleted_at, expected_updated_at: customer.updated_at,
-    })
+    const { error: problem } = customer.deleted_at
+      ? await db.rpc('set_client_trash', { target_org: org, customer: customer.id, move_to_trash: false, expected_updated_at: customer.updated_at })
+      : await db.rpc('trash_client_with_closure', { target_org: org, customer: customer.id, expected_updated_at: customer.updated_at, confirmed: true })
     if (problem) throw problem
-  }, () => customer.deleted_at ? 'Modification enregistrée.' : '')
+  }, () => customer.deleted_at ? 'Client restauré. Les abonnements clôturés restent clôturés.' : 'Client déplacé vers la corbeille.')
   const purge = (ids: string[]) => {
     let feedback = ''
     return mutate(async () => {
