@@ -20,7 +20,7 @@ self.addEventListener('message', event => {
 
 self.addEventListener('fetch', event => {
   if (event.request.mode !== 'navigate' || new URL(event.request.url).origin !== self.location.origin) return
-  event.respondWith(fetch(event.request).catch(() => new Response(
+  event.respondWith(fetch(event.request, { cache: 'no-cache' }).catch(() => new Response(
     '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ivanovich hors ligne</title><h1>Vous êtes hors ligne</h1><p>Reconnectez-vous à Internet puis actualisez cette page.</p></html>',
     { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } },
   )))
