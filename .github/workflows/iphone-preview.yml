@@ -48,40 +48,11 @@ jobs:
                 ((.rate_plan.id // "" | ascii_downcase | gsub("_";"-")) | test("^workers?-free$") | not))] | length == 0)
           ' "$RUNNER_TEMP/ivn-billing.json" >/dev/null || { echo "::error::Workers Free non confirmé."; exit 1; }
           echo "Vérification de facturation réussie : aucun abonnement Workers payant détecté."
-          code=$(curl -sS --max-time 20 -o "$RUNNER_TEMP/ivn-target.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/workers/scripts/$WORKER_NAME/settings")
-          if [[ "$code" != 404 ]]; then
-            echo "::error::Le nom du Worker dédié doit être libre avant la première publication (HTTP $code)."
-            exit 1
-          fi
-          code=$(curl -sS --max-time 20 -o "$RUNNER_TEMP/ivn-subdomain.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/workers/subdomain")
-          if [[ "$code" == 404 ]]; then
-            # An account without a workers.dev namespace can receive a new one.
-            # A 200 or any authorization error must never change the existing namespace.
-            jq -e '[.errors[]? | .message // "" | test("subdomain|not found";"i")] | any' "$RUNNER_TEMP/ivn-subdomain.json" >/dev/null || {
-              echo "::error::Sous-domaine introuvable, réponse Cloudflare inattendue."
-              jq -c '[.errors[]? | {code,message}]' "$RUNNER_TEMP/ivn-subdomain.json"
-              exit 1
-            }
-            curl -fsS --max-time 20 -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
-              --data '{"subdomain":"ivanovich-subscriptions-ivn19880"}' "$api/workers/subdomain" -o "$RUNNER_TEMP/ivn-created.json"
-            jq -e '.success == true' "$RUNNER_TEMP/ivn-created.json" >/dev/null
-          elif [[ "$code" != 200 ]]; then
-            echo "::error::Impossible de vérifier le sous-domaine Workers (HTTP $code)."
-            exit 1
-          fi
-          for attempt in {1..10}; do
-            code=$(curl -sS --max-time 15 -o "$RUNNER_TEMP/ivn-subdomain.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/workers/subdomain")
-            [[ "$code" == 200 ]] && break
-            [[ "$code" == 404 ]] || break
-            sleep 3
-          done
-          if [[ "$code" != 200 ]]; then
-            echo "::error::Le sous-domaine Workers n'est pas confirmé (HTTP $code)."
-            jq -c '[.errors[]? | {code,message}]' "$RUNNER_TEMP/ivn-subdomain.json"
-            exit 1
-          fi
-          subdomain=$(jq -er '.result.subdomain | select(test("^[a-z0-9-]+$"))' "$RUNNER_TEMP/ivn-subdomain.json")
-          echo "url=https://$WORKER_NAME.$subdomain.workers.dev" >> "$GITHUB_OUTPUT"
+          # Only update the dedicated worker previously deployed by this repository.
+          get "workers/scripts/$WORKER_NAME/deployments" "$RUNNER_TEMP/ivn-deployments.json"
+          jq -e '[.result.deployments[]?.versions[]?.version_id] | index("ee55df26-2809-4e66-a1e6-ede772499e9d") != null' \
+            "$RUNNER_TEMP/ivn-deployments.json" >/dev/null || { echo "::error::L’origine du Worker dédié n’a pas été confirmée."; exit 1; }
+          echo "url=https://ivanovich-subscription-manager-iphone.ivanovich-subscriptions-ivn19880.workers.dev" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
@@ -94,7 +65,7 @@ jobs:
         env:
           PREVIEW_URL: ${{ steps.preflight.outputs.url }}
         run: |
-          curl -fsS --retry 5 --retry-all-errors --max-time 20 "$PREVIEW_URL/" -o "$RUNNER_TEMP/ivn-index.html"
+          curl -fsS --retry 8 --retry-delay 6 --retry-all-errors --max-time 20 "$PREVIEW_URL/" -o "$RUNNER_TEMP/ivn-index.html"
           grep -q 'Ivanovich Subscription Manager' "$RUNNER_TEMP/ivn-index.html"
           curl -fsS --max-time 20 "$PREVIEW_URL/manifest.webmanifest" | jq -e '.display == "standalone"'
           curl -fsS --max-time 20 "$PREVIEW_URL/sw.js" | grep -q 'notificationclick'
