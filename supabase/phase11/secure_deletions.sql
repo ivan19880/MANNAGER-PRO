@@ -51,6 +51,7 @@ grant execute on function private.delete_business_record(uuid,text,uuid,text,tex
 
 -- Remove an administrator's access permanently without destroying their independent business data.
 alter table private.independent_admins add column removed_at timestamptz;
+alter table private.platform_admin_events add column removal_reason text;
 create function private.guard_removed_admin() returns trigger language plpgsql set search_path='' as $$
 begin
   if old.removed_at is not null then raise exception 'Administrateur supprimé : réactivation interdite' using errcode='22023'; end if;
@@ -71,7 +72,7 @@ begin
   if a.status in ('active','suspended') then perform private.set_independent_admin_status(target,'archived');
   elsif a.status='pending' then perform private.set_independent_admin_status(target,'revoked'); end if;
   update private.independent_admins set removed_at=clock_timestamp(),updated_at=now(),session_not_before=clock_timestamp() where id=target;
-  insert into private.platform_admin_events(invitation_id,actor,action) values(target,auth.uid(),'removed');
+  insert into private.platform_admin_events(invitation_id,actor,action,removal_reason) values(target,auth.uid(),'removed',trim(reason));
 end $$;
 create function public.remove_independent_admin(target uuid,phrase text,reason text)
 returns void language sql security invoker set search_path='' as $$ select private.remove_independent_admin(target,phrase,reason) $$;
