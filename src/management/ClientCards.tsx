@@ -21,6 +21,7 @@ export function ClientCard({ client, archive, trash, administrator, busy }: {
   client: Client; archive: ClientAction; trash: ClientAction; administrator: boolean; busy: boolean
 }) {
   const [confirmation, setConfirmation] = useState<'archive' | 'trash'>()
+  const [failed, setFailed] = useState(false)
   const phone = client.whatsapp_normalized ?? client.phone_normalized
   return <article className="client-actions-card">
     <details className="client-menu">
@@ -34,16 +35,19 @@ export function ClientCard({ client, archive, trash, administrator, busy }: {
         {client.archived_at ? <span className="blue unavailable" title="Désarchivez ce client pour créer un abonnement"><Plus size={19} /> Ajouter un abonnement</span>
           : <a className="blue" href={`#nouvel-abonnement-${client.reference}`}><Plus size={19} /> Ajouter un abonnement</a>}
         {phone && <a className="green" href={`https://wa.me/${phone.slice(1)}`} target="_blank" rel="noreferrer"><MessageCircle size={19} /> Contacter sur WhatsApp</a>}
-        <button type="button" className="orange" disabled={busy} onClick={() => setConfirmation('archive')}><Archive size={19} />{client.archived_at ? 'Désarchiver le client' : 'Archiver le client'}</button>
-        {administrator && <button type="button" className="red" disabled={busy} onClick={() => setConfirmation('trash')}><Trash2 size={19} /> Déplacer vers la corbeille</button>}
+        <button type="button" className="orange" disabled={busy} onClick={() => { setFailed(false); setConfirmation('archive') }}><Archive size={19} />{client.archived_at ? 'Désarchiver le client' : 'Archiver le client'}</button>
+        {administrator && <button type="button" className="red" disabled={busy} onClick={() => { setFailed(false); setConfirmation('trash') }}><Trash2 size={19} /> Déplacer vers la corbeille</button>}
       </div>
       {confirmation && <div className="client-confirmation">
-        <p>{confirmation === 'trash' ? 'Déplacer ce client vers la corbeille ?' : client.archived_at ? 'Désarchiver ce client ?' : 'Archiver ce client ?'}</p>
+        <p>{confirmation === 'trash' ? 'Déplacer ce client vers la corbeille ? Les abonnements non expirés seront clôturés et les rappels annulés. Les paiements seront conservés. Restaurer la fiche ne réactivera pas les abonnements clôturés.' : client.archived_at ? 'Désarchiver ce client ?' : 'Archiver ce client ?'}</p>
+        {failed && <p className="red" role="alert">Action non terminée. Consultez le message en haut de la page.</p>}
         <div className="business-actions">
-          <button type="button" className="outline" disabled={busy} onClick={() => setConfirmation(undefined)}>Annuler</button>
+          <button type="button" className="outline" disabled={busy} onClick={() => { setFailed(false); setConfirmation(undefined) }}>Annuler</button>
           <button type="button" className="primary" disabled={busy} onClick={async () => {
+            setFailed(false)
             if (await (confirmation === 'trash' ? trash : archive)(client)) setConfirmation(undefined)
-          }}>Confirmer</button>
+            else setFailed(true)
+          }}>{confirmation === 'trash' ? 'Confirmer et déplacer' : 'Confirmer'}</button>
         </div>
       </div>}
     </details>
