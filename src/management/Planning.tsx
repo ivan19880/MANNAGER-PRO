@@ -85,7 +85,7 @@ export function Messages({ data, templates, contacts, administrator, busy, updat
         const next = event.target.value
         setClientId(next)
         const matching = choices.filter(item => item.client_id === next)
-        selectSubscription(matching.length === 1 ? matching[0].id : '')
+        selectSubscription(matching.length === 1 ? (matching[0]?.id ?? '') : '')
       }}>
         <option value="">Choisir un client</option>{customerChoices.map(item => <option value={item.id} key={item.id}>{item.full_name} · {item.reference}</option>)}
       </select></label>
