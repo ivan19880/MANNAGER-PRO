@@ -695,3 +695,35 @@ test('phase 11 : invitations, MFA, séparation des espaces, sauvegardes et suspe
   await asUser(invited,async()=>assert.equal((await db.query('select * from public.clients')).rows.length,1),'aal2')
   await asUser(invited,async()=>assert.equal((await db.query('select * from public.clients')).rows.length,0),'aal1')
 })
+
+test('suppression confirmée : permissions, isolation, dépendances et révocation définitive', async () => {
+  await db.exec(await readFile(new URL('../supabase/phase11/secure_deletions.sql', import.meta.url), 'utf8'))
+  const call='select public.delete_business_record($1,$2,$3,$4,$5)'
+  const service=(await db.query<{id:string}>("insert into public.services(organization_id,slug,name) values($1,'suppression-test','Service fictif') returning id",[organization])).rows[0]!.id
+  const args=[organization,'services',service,'SUPPRIMER','Saisie de test']
+  await asUser(null,()=>assert.rejects(db.query(call,args),{code:'42501'}))
+  await asUser(manager,()=>assert.rejects(db.query(call,args),{code:'42501'}))
+  await asUser(otherAdmin,()=>assert.rejects(db.query(call,args),{code:'42501'}))
+  await asUser(admin,()=>assert.rejects(db.query(call,[organization,'services',service,'OUI','Saisie de test']),{code:'22023'}),'aal2')
+  await asUser(admin,()=>assert.rejects(db.query(call,[organization,'audit_logs',service,'SUPPRIMER','Saisie de test']),{code:'22023'}),'aal2')
+  const payment=(await db.query<{id:string;subscription_id:string}>("select id,subscription_id from public.payments where organization_id=$1 and refunded_payment_id is null and not exists(select 1 from public.payments r where r.refunded_payment_id=payments.id) limit 1",[organization])).rows[0]!
+  await asUser(admin,()=>assert.rejects(db.query(call,[organization,'subscriptions',payment.subscription_id,'SUPPRIMER','Saisie de test']),{code:'22023'}),'aal2')
+  await asUser(admin,()=>db.query(call,[organization,'payments',payment.id,'SUPPRIMER','Saisie de test']),'aal2')
+  assert.equal((await db.query('select id from public.payments where id=$1',[payment.id])).rows.length,0)
+  await asUser(admin,()=>db.query(call,args),'aal2')
+  assert.equal((await db.query('select id from public.services where id=$1',[service])).rows.length,0)
+  const group=(await db.query<{id:string}>('select id from public.service_groups where organization_id=$1 limit 1',[organization])).rows[0]!.id
+  const customer=(await db.query<{id:string}>("insert into public.clients(organization_id,full_name,phone) values($1,'Abonnement fictif','699000098') returning id",[organization])).rows[0]!.id
+  const sub=(await db.query<{id:string}>("insert into public.subscriptions(organization_id,client_id,group_id) values($1,$2,$3) returning id",[organization,customer,group])).rows[0]!.id
+  await db.query("insert into public.subscription_periods(organization_id,group_id,subscription_id,duration_quantity,duration_unit,activation_date,expiration_date,normal_price_xaf) values($1,$2,$3,1,'month','2020-01-01','2020-02-01',2000)",[organization,group,sub])
+  await asUser(admin,()=>db.query(call,[organization,'subscriptions',sub,'SUPPRIMER','Saisie de test']),'aal2')
+  assert.equal((await db.query('select id from public.subscriptions where id=$1',[sub])).rows.length,0)
+  assert.equal((await db.query('select id from public.subscription_periods where subscription_id=$1',[sub])).rows.length,0)
+  const invited=(await db.query<{id:string;organization_id:string;auth_user_id:string}>("select id,organization_id,auth_user_id from private.independent_admins where status='active' limit 1")).rows[0]!
+  const remove='select public.remove_independent_admin($1,$2,$3)'
+  await asUser(invited.auth_user_id,()=>assert.rejects(db.query(remove,[invited.id,'SUPPRIMER','Compte fictif']),{code:'42501'}),'aal2')
+  await asUser(admin,()=>db.query(remove,[invited.id,'SUPPRIMER','Compte fictif']),'aal2')
+  await asUser(admin,()=>assert.rejects(db.query("select public.set_independent_admin_status($1,'active')",[invited.id]),{code:'22023'}),'aal2')
+  assert.equal((await db.query('select id from public.clients where organization_id=$1',[invited.organization_id])).rows.length,1)
+  await asUser(invited.auth_user_id,async()=>assert.equal((await db.query('select * from public.clients')).rows.length,0),'aal2')
+})
