@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import type { ReactNode } from 'react'
+import type { ReactNode, PointerEvent } from 'react'
 import { dashboardTotals } from './management/overview'
 import { doualaDateTime } from './domain/exact-times'
 import type { Overview } from './management/overview'
@@ -8,7 +8,7 @@ import { MessageCircle } from 'lucide-react'
 import { UpdatePrompt } from './push/UpdatePrompt'
 import { ReferenceIcon } from './ReferenceIcon'
 import { RecordLink, Tile } from './Interface'
-import { activeTab, activeTabIndex, currentRoute, parentRoute, tabs } from './navigation'
+import { activeTab, activeTabIndex, currentRoute, parentRoute, tabs, swipePosition, swipeTabIndex, isHorizontalSwipe } from './navigation'
 
 function subscribeToNetwork(callback: () => void) {
   window.addEventListener('online', callback)
@@ -105,6 +105,66 @@ function Dashboard({ summary }: { summary?: Overview }) {
   </>
 }
 
+type NavGesture = { pointer: number; x: number; y: number; index: number; tabWidth: number; dragging: boolean; vertical: boolean }
+
+function LiquidNavigation({ route }: { route: string }) {
+  const index = activeTabIndex(route)
+  const [position, setPosition] = useState<number | null>(null)
+  const gesture = useRef<NavGesture | null>(null)
+  const suppressClick = useRef(false)
+  function pointerDown(event: PointerEvent<HTMLElement>) {
+    if (!event.isPrimary || event.button !== 0 || gesture.current) return
+    suppressClick.current = false
+    const track = event.currentTarget.querySelector('.liquid-navigation-track')
+    const width = (track?.getBoundingClientRect().width ?? 0) / tabs.length
+    if (!width) return
+    gesture.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, index, tabWidth: width, dragging: false, vertical: false }
+  }
+  function pointerMove(event: PointerEvent<HTMLElement>) {
+    const g = gesture.current
+    if (!g || g.pointer !== event.pointerId || g.vertical) return
+    const dx = event.clientX - g.x, dy = event.clientY - g.y
+    if (!g.dragging) {
+      if (Math.abs(dy) >= 9 && Math.abs(dy) >= Math.abs(dx)) { g.vertical = true; return }
+      if (!isHorizontalSwipe(dx, dy)) return
+      g.dragging = true
+      suppressClick.current = true
+      event.currentTarget.setPointerCapture(event.pointerId)
+    }
+    setPosition(swipePosition(g.index, dx, g.tabWidth))
+  }
+  function pointerEnd(event: PointerEvent<HTMLElement>, cancelled: boolean) {
+    const g = gesture.current
+    if (!g || g.pointer !== event.pointerId) return
+    gesture.current = null
+    const dx = event.clientX - g.x, dy = event.clientY - g.y
+    const dragged = g.dragging || (!g.vertical && isHorizontalSwipe(dx,dy))
+    if (!cancelled && dragged) {
+      suppressClick.current = true
+      const next = swipeTabIndex(g.index, dx, g.tabWidth)
+      const target = tabs[next]
+      if (target && next !== g.index) window.location.hash = target.id
+    }
+    setPosition(null)
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+  }
+  return <nav className="navigation liquid-navigation" aria-label="Navigation principale"
+    data-dragging={position !== null ? 'true' : undefined}
+    onPointerDown={pointerDown} onPointerMove={pointerMove}
+    onPointerUp={event => pointerEnd(event,false)} onPointerCancel={event => pointerEnd(event,true)}
+    onLostPointerCapture={event => pointerEnd(event,true)}
+    onPointerLeave={event => { if (!gesture.current?.dragging) pointerEnd(event,true) }}
+    onClickCapture={event => {
+      if (event.detail !== 0 && suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false }
+    }}>
+    <span className="liquid-navigation-track" aria-hidden="true"><span className="liquid-navigation-indicator" style={{ transform: `translateX(${(position ?? index) * 100}%)` }} /></span>
+    {tabs.map((tab,i) => <a key={tab.id} href={`#${tab.id}`} aria-label={tab.label} aria-current={activeTab(route) === tab.id ? 'page' : undefined}
+      data-preview={position !== null && Math.round(position) === i ? 'true' : undefined} draggable={false}>
+      <ReferenceIcon name={tab.icon} /><span>{tab.label}</span>
+    </a>)}
+  </nav>
+}
+
 export function App({ account, management }: { account?: ReactNode; management?: (online: boolean, report: (value: Overview | undefined) => void, route: string) => ReactNode }) {
   const online = useSyncExternalStore(subscribeToNetwork, () => navigator.onLine)
   const route = useSyncExternalStore(subscribeToRoute, currentRoute)
@@ -129,11 +189,6 @@ export function App({ account, management }: { account?: ReactNode; management?:
       {management?.(online, report, route)}
       {!management && route !== 'accueil' && route !== 'configuration' && <p className="card muted">Connexion à Supabase requise.</p>}
     </main>
-    <nav className="navigation liquid-navigation" aria-label="Navigation principale">
-      <span className="liquid-navigation-track" aria-hidden="true"><span className="liquid-navigation-indicator" style={{ transform: `translateX(${activeTabIndex(route) * 100}%)` }} /></span>
-      {tabs.map(tab => <a key={tab.id} href={`#${tab.id}`} aria-current={activeTab(route) === tab.id ? 'page' : undefined}>
-        <ReferenceIcon name={tab.icon} /><span>{tab.label}</span>
-      </a>)}
-    </nav>
+    <LiquidNavigation route={route} />
   </div>
 }

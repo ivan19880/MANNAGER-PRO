@@ -53,3 +53,19 @@ export function activeTab(route: string): string {
 export function activeTabIndex(route: string): number {
   return Math.max(0, tabs.findIndex(tab => tab.id === activeTab(route)))
 }
+
+export function swipePosition(index: number, deltaX: number, tabWidth: number): number {
+  if (!Number.isFinite(deltaX) || !Number.isFinite(tabWidth) || tabWidth <= 0) return index
+  return Math.max(0, Math.min(tabs.length - 1, index + deltaX / tabWidth))
+}
+
+export function swipeTabIndex(index: number, deltaX: number, tabWidth: number): number {
+  if (!Number.isFinite(deltaX) || !Number.isFinite(tabWidth) || tabWidth <= 0) return index
+  if (Math.abs(deltaX) < Math.max(18, tabWidth * .28)) return index
+  const steps = Math.max(1, Math.round(Math.abs(deltaX) / tabWidth))
+  return Math.max(0, Math.min(tabs.length - 1, index + Math.sign(deltaX) * steps))
+}
+
+export function isHorizontalSwipe(dx: number, dy: number): boolean {
+  return Math.abs(dx) >= 9 && Math.abs(dx) > Math.abs(dy) * 1.25
+}
