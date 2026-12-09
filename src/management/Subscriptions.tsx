@@ -7,6 +7,8 @@ import type { DurationUnit, SubscriptionStatus } from '../domain/subscription-da
 import { Filters, RecordLink } from '../Interface'
 import { ClientForm } from './Clients'
 import type { SaveClient } from './Clients'
+import { DeleteControl } from './DeleteControl'
+import type { DeleteRecord } from './DeleteControl'
 
 const statuses: Record<SubscriptionStatus, string> = {
   scheduled: 'Planifié', active: 'Actif', 'expiring-soon': 'Bientôt expiré', urgent: 'Urgent', 'due-today': 'Expire aujourd’hui',
@@ -15,8 +17,8 @@ const statuses: Record<SubscriptionStatus, string> = {
 type Data = { clients: Client[]; groups: Group[]; services: Service[]; plans: Plan[]; promotions: Promotion[]; today: string; now: number; allPeriods: Period[]; quotedAt: number; busy: boolean }
 type SaveSubscription = (values: Record<string, unknown>) => Promise<boolean>
 
-export function Subscriptions({ subscriptions, periods, save, saveClient, onRenew, route, selection, ...data }: Data & {
-  subscriptions: Subscription[]; periods: Period[]; save: SaveSubscription; saveClient: SaveClient; onRenew: (id: string) => void; route: string; selection?: Set<string>
+export function Subscriptions({ subscriptions, periods, save, saveClient, onRenew, route, selection, remove, ...data }: Data & {
+  subscriptions: Subscription[]; periods: Period[]; save: SaveSubscription; saveClient: SaveClient; onRenew: (id: string) => void; route: string; selection?: Set<string>; remove?: DeleteRecord
 }) {
   const detail = route.startsWith('abonnement-SUB-')
   const creating = route.startsWith('nouvel-abonnement')
@@ -74,7 +76,7 @@ export function Subscriptions({ subscriptions, periods, save, saveClient, onRene
       {filtered.map(({ subscription, current, client, group, computedStatus }) => !detail ? <RecordLink key={subscription.id} to={`abonnement-${subscription.reference}`} name={`${client?.full_name ?? subscription.reference} — ${group?.name ?? ''}`}
         subtitle={`${data.plans.find(plan => plan.id === current.plan_id)?.name ?? ''} · ${current.duration_quantity} ${unitLabels[current.duration_unit]}`}
         meta={doualaDateTime(current.expires_at).replace('T', ' · ')} value={statuses[computedStatus]}
-        tone={computedStatus === 'expired' ? 'red' : ['urgent','expiring-soon','due-today'].includes(computedStatus) ? 'orange' : 'green'} />
+        tone={['expired','cancelled','suspended'].includes(computedStatus) ? 'red' : ['urgent','expiring-soon','due-today'].includes(computedStatus) ? 'orange' : 'green'} />
         : <article key={subscription.id} className="card">
         <h2>{client?.full_name ?? subscription.reference} · {group?.name}</h2><small>{statuses[computedStatus]}</small>
         <div className="business-detail">
@@ -84,6 +86,7 @@ export function Subscriptions({ subscriptions, periods, save, saveClient, onRene
             {subscription.administrative_status !== 'cancelled' && !subscription.archived_at && !client?.deleted_at && <a href="#renouvellements" onClick={() => onRenew(subscription.id)}>Renouveler</a>}
             {client && !client.deleted_at && (client.whatsapp_normalized || client.phone_normalized) && <a href={`https://wa.me/${(client.whatsapp_normalized ?? client.phone_normalized)?.slice(1)}`} target="_blank" rel="noreferrer">WhatsApp</a>}
           </div>
+          {remove && <DeleteControl title={subscription.reference} description="Les périodes, rappels et contacts liés seront supprimés. Les paiements et dépenses associés doivent être traités séparément." busy={data.busy} remove={async (phrase,reason)=>{const ok=await remove('subscriptions',subscription.id,phrase,reason);if(ok)location.hash='tous-abonnements';return ok}} />}
         </div>
       </article>)}
     </div>}
