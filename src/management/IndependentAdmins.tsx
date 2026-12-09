@@ -11,25 +11,24 @@ const date = (value: string | null) => value ? new Intl.DateTimeFormat('fr-FR', 
 
 export function IndependentAdmins({ db }: { db: SupabaseClient }) {
   const [items, setItems] = useState<Administrator[]>()
+  const [loading, setLoading] = useState(true)
+  const [listError, setListError] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [open, setOpen] = useState(false)
   const [link, setLink] = useState('')
   const [confirm, setConfirm] = useState<{ id: string; status: string; name: string }>()
   const reload = useCallback(async () => {
-    const { data, error } = await db.rpc('platform_admin_list')
-    if (error) { setItems(undefined); setNotice(message(error)); return }
-    setItems(data as Administrator[])
-  }, [db])
-  useEffect(() => {
-    let active = true
-    void db.rpc('platform_admin_list').then(({ data, error }) => {
-      if (!active) return
-      if (error) { setItems(undefined); setNotice(message(error)); return }
+    setLoading(true); setListError('')
+    try {
+      const { data, error } = await db.rpc('platform_admin_list').abortSignal(AbortSignal.timeout(15000))
+      if (error) throw error
+      if (!Array.isArray(data)) throw new Error('Réponse de liste invalide.')
       setItems(data as Administrator[])
-    })
-    return () => { active = false }
+    } catch (error) { setListError(message(error)) }
+    finally { setLoading(false) }
   }, [db])
+  useEffect(() => { void reload() }, [reload])
 
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -103,8 +102,9 @@ export function IndependentAdmins({ db }: { db: SupabaseClient }) {
     {notice && <p role="status" className="status-message">{notice}</p>}
     {confirm && <div className="card stack"><strong>Confirmer : {statuses[confirm.status]}</strong><p>{confirm.name} — {confirm.status==='suspended'||confirm.status==='archived'?'L’accès aux données sera bloqué et les appareils Push retirés. Les données seront conservées.': 'Modifier le statut de ce compte ?'}</p>
       <button className="primary" type="button" disabled={busy} onClick={() => void change()}>Confirmer</button><button type="button" disabled={busy} onClick={() => setConfirm(undefined)}>Annuler</button></div>}
-    <button type="button" disabled={busy} onClick={() => void reload()}>Actualiser la liste</button>
-    <div className="card"><strong>Administrateurs invités : {items?.length ?? '—'}</strong></div>
+    <button type="button" disabled={busy || loading} onClick={() => void reload()}>{loading ? "Chargement…" : "Actualiser la liste"}</button>
+    <div className="card"><strong>Administrateurs invités : {items?.length ?? (loading ? 'Chargement…' : 'Indisponible')}</strong></div>
+    {listError && <p role="alert">Liste non actualisée : {listError} Réessayez.</p>}
     {items?.length === 0 && <p className="muted">Aucun administrateur invité.</p>}
     {items?.map(a => <article className="card stack" key={a.id}>
       <div className="action-row"><strong className="grow">{a.name}</strong><span className={a.status==='active'?'green':a.status==='suspended'?'red':'orange'}>{statuses[a.status] ?? a.status}</span></div>
