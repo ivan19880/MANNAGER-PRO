@@ -27,11 +27,13 @@ export function currentRoute() {
   const id = location.hash.slice(1)
   if (id in aliases && Object.hasOwn(aliases, id)) return aliases[id]!
   return tabs.some(tab => tab.id === id) || Object.hasOwn(parents, id) ||
-    /^(?:abonnement-SUB|client-IVN|paiement-PAY)-\d{6,}$/.test(id) || /^cal-\d{4}-\d{2}-\d{2}$/.test(id) ? id : 'accueil'
+    /^(?:abonnement-SUB|client-IVN|modifier-client-IVN|nouvel-abonnement-IVN|paiement-PAY)-\d{6,}$/.test(id) || /^cal-\d{4}-\d{2}-\d{2}$/.test(id) ? id : 'accueil'
 }
 
 export function parentRoute(route: string) {
   if (route.startsWith('abonnement-SUB-')) return 'tous-abonnements'
+  if (route.startsWith('modifier-client-IVN-')) return route.slice('modifier-'.length)
+  if (route.startsWith('nouvel-abonnement-IVN-')) return 'abonnements'
   if (route.startsWith('client-IVN-')) return 'tous-clients'
   if (route.startsWith('paiement-PAY-')) return 'paiements'
   if (route.startsWith('cal-')) return 'calendrier'

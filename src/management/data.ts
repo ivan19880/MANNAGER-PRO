@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { DurationUnit } from '../domain/subscription-dates'
 
-export type Client = { id: string; created_at: string; reference: string; full_name: string; phone: string; whatsapp: string | null; whatsapp_normalized: string | null; phone_normalized: string; country: string; email: string | null; notes: string | null; archived_at: string | null; deleted_at: string | null; updated_at: string }
+export type Client = { id: string; created_at: string; reference: string; full_name: string; phone: string | null; whatsapp: string | null; whatsapp_normalized: string | null; phone_normalized: string | null; country: string; email: string | null; notes: string | null; archived_at: string | null; deleted_at: string | null; erased_at: string | null; updated_at: string }
 export type Service = { id: string; slug: string; name: string; description: string | null; category: string | null; logo_path: string | null; available: boolean; updated_at: string }
 export type Group = { id: string; service_id: string; slug: string; name: string; license_type: string; distribution_authorized: boolean; available: boolean; updated_at: string }
 export type Plan = { id: string; group_id: string; name: string; duration_quantity: number; duration_unit: DurationUnit; price_xaf: number; available: boolean; updated_at: string }

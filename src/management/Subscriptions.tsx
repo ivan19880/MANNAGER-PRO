@@ -19,7 +19,8 @@ export function Subscriptions({ subscriptions, periods, save, saveClient, onRene
   subscriptions: Subscription[]; periods: Period[]; save: SaveSubscription; saveClient: SaveClient; onRenew: (id: string) => void; route: string; selection?: Set<string>
 }) {
   const detail = route.startsWith('abonnement-SUB-')
-  const creating = route === 'nouvel-abonnement'
+  const creating = route.startsWith('nouvel-abonnement')
+  const chosenClient = data.clients.find(client => !client.archived_at && !client.deleted_at && route === `nouvel-abonnement-${client.reference}`)
   const [editing, setEditing] = useState<string | null>(creating ? 'new' : null)
   const [newClient, setNewClient] = useState(false)
   const [search, setSearch] = useState('')
@@ -49,7 +50,7 @@ export function Subscriptions({ subscriptions, periods, save, saveClient, onRene
   }).sort((a, b) => Date.parse(a.current.expires_at) - Date.parse(b.current.expires_at))
 
   return <section id="abonnements" className="panel business-panel">
-    <h1>{detail ? 'Fiche abonnement' : ({
+    <h1>{creating ? 'Nouvel abonnement' : detail ? 'Fiche abonnement' : ({
       'nouvel-abonnement': 'Nouvel abonnement', 'abonnements-actifs': 'Abonnements actifs', 'abonnements-expires': 'Abonnements expirés',
       'echeances-proches': 'Échéances proches', 'abonnements-archives': 'Archives',
     } as Record<string, string>)[route] ?? 'Tous les abonnements'}</h1>
@@ -57,7 +58,7 @@ export function Subscriptions({ subscriptions, periods, save, saveClient, onRene
       <button type="button" onClick={() => setNewClient(!newClient)}>{newClient ? 'Fermer la création client' : 'Créer un client'}</button>
       {newClient && <ClientForm save={saveClient} close={() => setNewClient(false)} busy={data.busy} />}
     </>}
-    {editing && <SubscriptionForm key={editing} {...data} existing={entry} period={period} save={save} close={() => { if (creating) location.hash = 'abonnements'; else setEditing(null); setNewClient(false) }} />}
+    {editing && <SubscriptionForm key={editing} {...data} chosenClient={chosenClient?.id} existing={entry} period={period} save={save} close={() => { if (creating) location.hash = 'abonnements'; else setEditing(null); setNewClient(false) }} />}
     {!detail && !creating && <div className="search-row">
       <input aria-label="Client ou référence" placeholder="Client ou référence" type="search" value={search} onChange={event => setSearch(event.target.value)} />
       <Filters>
@@ -79,9 +80,9 @@ export function Subscriptions({ subscriptions, periods, save, saveClient, onRene
         <div className="business-detail">
           <p>{subscription.reference} · Du {doualaDateTime(current.activation_at).replace('T', ' ')} au {doualaDateTime(current.expires_at).replace('T', ' ')} · {money(current.final_price_xaf)}</p>
           {subscription.notes && <p className="business-notes">{subscription.notes}</p>}
-          <div className="business-actions"><button type="button" onClick={() => setEditing(subscription.id)}>Modifier</button>
-            {subscription.administrative_status !== 'cancelled' && !subscription.archived_at && <a href="#renouvellements" onClick={() => onRenew(subscription.id)}>Renouveler</a>}
-            {client && <a href={`https://wa.me/${(client.whatsapp_normalized ?? client.phone_normalized).slice(1)}`} target="_blank" rel="noreferrer">WhatsApp</a>}
+          <div className="business-actions">{!client?.deleted_at && <button type="button" onClick={() => setEditing(subscription.id)}>Modifier</button>}
+            {subscription.administrative_status !== 'cancelled' && !subscription.archived_at && !client?.deleted_at && <a href="#renouvellements" onClick={() => onRenew(subscription.id)}>Renouveler</a>}
+            {client && !client.deleted_at && (client.whatsapp_normalized || client.phone_normalized) && <a href={`https://wa.me/${(client.whatsapp_normalized ?? client.phone_normalized)?.slice(1)}`} target="_blank" rel="noreferrer">WhatsApp</a>}
           </div>
         </div>
       </article>)}
@@ -89,8 +90,8 @@ export function Subscriptions({ subscriptions, periods, save, saveClient, onRene
   </section>
 }
 
-function SubscriptionForm({ clients, groups, services, plans, promotions, today, quotedAt, busy, existing, period, save, close }: Data & {
-  existing?: Subscription; period?: Period; save: SaveSubscription; close: () => void
+function SubscriptionForm({ clients, groups, services, plans, promotions, today, quotedAt, busy, existing, period, save, close, chosenClient }: Data & {
+  existing?: Subscription; period?: Period; chosenClient?: string; save: SaveSubscription; close: () => void
 }) {
   const [group, setGroup] = useState(existing?.group_id ?? '')
   const [plan, setPlan] = useState(period?.plan_id ?? '')
@@ -124,7 +125,7 @@ function SubscriptionForm({ clients, groups, services, plans, promotions, today,
 
   return <form className="business-form" onSubmit={submit}>
     {!existing ? <>
-      <label>Client<select name="customer" required defaultValue=""><option value="" disabled>Choisir un client</option>{clients.filter(item => !item.archived_at && !item.deleted_at).map(item => <option value={item.id} key={item.id}>{item.full_name} · {item.reference}</option>)}</select></label>
+      <label>Client<select name="customer" required defaultValue={chosenClient ?? ''}><option value="" disabled>Choisir un client</option>{clients.filter(item => !item.archived_at && !item.deleted_at).map(item => <option value={item.id} key={item.id}>{item.full_name} · {item.reference}</option>)}</select></label>
       <label>Service et sous-groupe<select name="service_group" required value={group} onChange={event => { setGroup(event.target.value); setPlan('') }}>
         <option value="">Choisir une offre disponible</option>
         {services.map(service => <optgroup label={service.name} key={service.id}>{availableGroups.filter(item => item.service_id === service.id).map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</optgroup>)}

@@ -6,7 +6,8 @@ import { money } from './data'
 import { doualaInput, netAmount, paymentStatuses } from './finance'
 import type { Payment, Renewal } from './finance'
 import { Phone } from 'lucide-react'
-import { Filters, RecordLink } from '../Interface'
+import { Filters } from '../Interface'
+import { ClientCard } from './ClientCards'
 
 export type ClientValues = { full_name: string; phone: string; whatsapp: string | null; email: string | null; country: string; notes: string | null }
 export type SaveClient = (values: ClientValues, existing?: Client) => Promise<boolean>
@@ -24,7 +25,7 @@ export function ClientForm({ existing, save, close, busy }: { existing?: Client;
 
   return <form className="business-form" onSubmit={submit}>
     <label>Nom et prénom<input name="full_name" defaultValue={existing?.full_name} required maxLength={150} /></label>
-    <label>Téléphone<input name="phone" type="tel" defaultValue={existing?.phone} required maxLength={40} /></label>
+    <label>Téléphone<input name="phone" type="tel" defaultValue={existing?.phone ?? undefined} required maxLength={40} /></label>
     <label>WhatsApp<input name="whatsapp" type="tel" defaultValue={existing?.whatsapp ?? ''} maxLength={40} /></label>
     <label>Code pays ISO<input name="country" defaultValue={existing?.country ?? 'CM'} required pattern="[A-Za-z]{2}" maxLength={2} /></label>
     <label>Adresse e-mail<input name="email" type="email" defaultValue={existing?.email ?? ''} maxLength={254} /></label>
@@ -44,7 +45,13 @@ export function Clients({ clients, subscriptions, periods, payments, renewals, s
   const query = search.trim().toLocaleLowerCase('fr')
   const detail = route.startsWith('client-IVN-')
   if (route === 'nouveau-client') return <><h1>Nouveau client</h1><ClientForm save={save} close={() => { location.hash = 'clients' }} busy={busy} /></>
-  const filtered = detail ? clients.filter(c => route === `client-${c.reference}`) : clients.filter(c => (!selection || selection.has(c.id)) && (filter === 'trash' ? Boolean(c.deleted_at) : !c.deleted_at && (filter === 'all' || Boolean(c.archived_at) === (filter === 'archive')))
+  if (route.startsWith('modifier-client-IVN-')) {
+    const customer = clients.find(c => !c.deleted_at && route === `modifier-client-${c.reference}`)
+    return <><h1>Modifier le client</h1>{customer ? <ClientForm existing={customer} save={save}
+      close={() => { location.hash = `client-${customer.reference}` }} busy={busy} /> : <p className="card muted">Fiche introuvable.</p>}</>
+  }
+  const visibleClients = clients.filter(c => !c.erased_at && !c.deleted_at)
+  const filtered = detail ? visibleClients.filter(c => route === `client-${c.reference}`) : visibleClients.filter(c => (!selection || selection.has(c.id)) && (filter === 'all' || Boolean(c.archived_at) === (filter === 'archive'))
     && [c.full_name, c.reference, c.phone_normalized, c.email].some(value => value?.toLocaleLowerCase('fr').includes(query)))
 
   return <section id="clients" className="panel business-panel">
@@ -54,20 +61,18 @@ export function Clients({ clients, subscriptions, periods, payments, renewals, s
     } as Record<string, string>)[route] ?? 'Tous les clients'}</h1>
     {!detail && <div className="search-row">
       <input type="search" aria-label="Rechercher un client" placeholder="Rechercher un client…" value={search} onChange={event => setSearch(event.target.value)} />
-      {!selection && <Filters><label>État<select value={filter} onChange={event => setFilter(event.target.value)}><option value="active">Actifs</option><option value="archive">Archivés</option><option value="all">Tous</option>{administrator && <option value="trash">Corbeille</option>}</select></label></Filters>}
+      {!selection && <Filters><label>État<select value={filter} onChange={event => setFilter(event.target.value)}><option value="active">Actifs</option><option value="archive">Archivés</option><option value="all">Tous</option></select></label></Filters>}
     </div>}
     <div className="business-list">
       {filtered.length === 0 && <p>Aucun client pour ces critères.</p>}
       {filtered.map(customer => {
+        if (!detail) return <ClientCard key={customer.id} client={customer} archive={archive} trash={trash} administrator={administrator} busy={busy} />
         const related = subscriptions.filter(subscription => subscription.client_id === customer.id)
         const ids = new Set(related.map(item => item.id))
         const history = payments.filter(item => ids.has(item.subscription_id)).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
         const renewalsNumber = renewals.filter(item => ids.has(item.subscription_id)).length
         const total = history.reduce((sum, item) => sum + netAmount(item), 0n)
-        if (!detail) return <RecordLink key={customer.id} to={`client-${customer.reference}`} name={customer.full_name}
-          subtitle={`${customer.reference} · ${related.length} abonnement(s)`} meta={customer.phone_normalized}
-          value={customer.deleted_at ? 'Corbeille' : customer.archived_at ? 'Archivé' : route === 'clients-a-relancer' ? 'À relancer' : 'Actif'}
-          tone={route === 'clients-a-relancer' ? 'orange' : customer.archived_at ? 'muted' : 'green'} />
+        const phone = customer.whatsapp_normalized ?? customer.phone_normalized
         return <article key={customer.id} className="card">
           <h2>{customer.full_name}</h2><small>{customer.reference} · {customer.phone_normalized}</small>
           <div className="business-detail">
@@ -86,11 +91,11 @@ export function Clients({ clients, subscriptions, periods, payments, renewals, s
             <div className="business-actions">
               {!customer.deleted_at && <><button type="button" onClick={() => setEditing(customer.id)}>Modifier</button>
               <button type="button" onClick={() => setConfirm({ id: customer.id, action: 'archive' })}>{customer.archived_at ? 'Désarchiver' : 'Archiver'}</button></>}
-              {administrator && customer.archived_at && <button type="button" onClick={() => setConfirm({ id: customer.id, action: 'trash' })}>{customer.deleted_at ? 'Sortir de la corbeille' : 'Mettre à la corbeille'}</button>}
-              <a href={`https://wa.me/${(customer.whatsapp_normalized ?? customer.phone_normalized).slice(1)}`} target="_blank" rel="noreferrer"><Phone size={15} /> WhatsApp</a>
+              {administrator && <button type="button" onClick={() => setConfirm({ id: customer.id, action: 'trash' })}>{customer.deleted_at ? 'Sortir de la corbeille' : 'Mettre à la corbeille'}</button>}
+              {phone && <a href={`https://wa.me/${phone.slice(1)}`} target="_blank" rel="noreferrer"><Phone size={15} /> WhatsApp</a>}
             </div>
             {confirm?.id === customer.id && <div className="business-actions" role="group" aria-label="Confirmation">
-              <span>{confirm.action === 'trash' ? (customer.deleted_at ? 'Restaurer cette fiche dans les archives ?' : 'Mettre cette fiche à la corbeille et conserver son historique ?') : (customer.archived_at ? 'Désarchiver cette fiche ?' : 'Archiver cette fiche et conserver son historique ?')}</span>
+              <span>{confirm.action === 'trash' ? (customer.deleted_at ? 'Restaurer cette fiche ?' : 'Mettre cette fiche à la corbeille et conserver son historique ?') : (customer.archived_at ? 'Désarchiver cette fiche ?' : 'Archiver cette fiche et conserver son historique ?')}</span>
               <button type="button" disabled={busy} onClick={async () => { if (await (confirm.action === 'trash' ? trash(customer) : archive(customer))) setConfirm(null) }}>Confirmer</button>
               <button type="button" onClick={() => setConfirm(null)}>Annuler</button>
             </div>}

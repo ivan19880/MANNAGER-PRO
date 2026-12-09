@@ -38,7 +38,8 @@ export function Messages({ data, templates, contacts, administrator, busy, updat
     customer: customer.full_name, service, expiration: doualaDateTime(period.expires_at).slice(0, 10),
     duration: `${period.duration_quantity} ${unitLabels[period.duration_unit]}`,
   }) : ''
-  const url = body && customer ? whatsappUrl(customer.whatsapp_normalized ?? customer.phone_normalized, body) : undefined
+  const phone = customer?.whatsapp_normalized ?? customer?.phone_normalized
+  const url = body && phone ? whatsappUrl(phone, body) : undefined
   const today = businessDate(data.timeZone, data.quotedAt)
   const soon = addDuration(today, 7, 'day')
   const personal = data.subscriptions.filter(item => !item.archived_at && data.clients.some(c => c.id === item.client_id && !c.deleted_at))

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
+import { dashboardTotals } from './management/overview'
+import { doualaDateTime } from './domain/exact-times'
 import type { Overview } from './management/overview'
 import { money } from './management/data'
 import { MessageCircle } from 'lucide-react'
@@ -39,21 +41,58 @@ export function AppHeader({ online, session, notifications }: { online: boolean;
 }
 
 function Dashboard({ summary }: { summary?: Overview }) {
-  const finance = summary?.finance
+  const [mode, setMode] = useState<'month' | 'year' | 'all'>('month')
+  const [year, setYear] = useState('')
+  const [month, setMonth] = useState('')
+  const [initialMonth] = useState(() => doualaDateTime(Date.now()).slice(0,7))
+  const current = summary?.currentMonth ?? initialMonth
+  const selectedYear = year || current.slice(0,4)
+  const selectedMonth = month || current.slice(5,7)
+  const prefix = mode === 'all' ? '' : mode === 'year' ? selectedYear : selectedYear + '-' + selectedMonth
+  const totals = summary && dashboardTotals(summary.months, prefix)
+  const years = [...new Set([current.slice(0,4), ...Object.keys(summary?.months ?? {}).map(key => key.slice(0,4))])].sort().reverse()
+  const monthNames = Array.from({ length: 12 }, (_, index) => new Intl.DateTimeFormat('fr-FR', { month: 'long', timeZone: 'UTC' })
+    .format(new Date(Date.UTC(2000, index, 1))))
+  const periodLabel = mode === 'all' ? 'Depuis le début' : mode === 'year' ? selectedYear : `${monthNames[Number(selectedMonth) - 1]} ${selectedYear}`
+  const showFinance = !summary || summary.financialAccess
   return <>
     <p className="eyebrow">Espace administrateur</p>
     <h1>Tableau de bord</h1>
-    <p className="muted">Vue générale de votre activité</p>
-    <div className="tile-grid" aria-label="Indicateurs">
-      <Tile to="clients" icon="users" label="Clients" value={summary?.clients} />
-      <Tile to="abonnements-actifs" icon="card" label="Abonnements actifs" value={summary?.active} />
-      <Tile to="echeances-proches" icon="clock" label="À renouveler" value={summary && summary.dueToday + summary.dueSeven} />
-      <Tile to="abonnements-expires" icon="alert" label="Abonnements expirés" value={summary?.expired} tone="red" />
-      {(!summary || finance) && <>
-        <Tile to="paiements" icon="wallet" label="Encaissements" value={finance && money(finance.month)} />
-        <Tile to="statistiques" icon="trend" label="Bénéfices" value={finance && money(finance.profit)} tone="green" />
-      </>}
+    <div className="period-modes" role="group" aria-label="Période du tableau de bord">
+      <button type="button" aria-pressed={mode === 'month'} onClick={() => setMode('month')}>Mensuel</button>
+      <button type="button" aria-pressed={mode === 'year'} onClick={() => setMode('year')}>Annuel</button>
+      <button type="button" aria-pressed={mode === 'all'} onClick={() => setMode('all')}>Global</button>
     </div>
+    {mode !== 'all' && <div className="period-dates">
+      <ReferenceIcon name="calendar" />
+      {mode === 'month' && <select aria-label="Mois" value={selectedMonth} onChange={event => setMonth(event.target.value)}>
+        {monthNames.map((label,index) => <option key={label} value={String(index + 1).padStart(2,'0')}>{label[0]?.toUpperCase()}{label.slice(1)}</option>)}
+      </select>}
+      <select aria-label="Année" value={selectedYear} onChange={event => setYear(event.target.value)}>
+        {years.map(value => <option key={value}>{value}</option>)}
+      </select>
+    </div>}
+    <p className="muted period-label">Bilan — {periodLabel}</p>
+    <div className="tile-grid" aria-label="Bilan de la période">
+      <Tile to="nouveaux-clients" icon="users" label="Nouveaux clients" value={totals?.clients} tone="blue" />
+      <Tile to="tous-abonnements" icon="card" label="Abonnements vendus" value={totals?.sales} tone="blue" />
+      {showFinance && <>
+        <Tile to="paiements" icon="wallet" label="Encaissements" value={totals && money(totals.income)} tone="blue" />
+        <Tile to="depenses" icon="receipt" label="Dépenses" value={totals && money(totals.expenses)} tone="red" />
+        <Tile to="statistiques" icon="trend" label="Bénéfices nets" value={totals && money(totals.income - totals.expenses)} tone="green" />
+      </>}
+      <Tile to="historique-renouvellements" icon="history" label="Renouvellements" value={totals?.renewals} tone="orange" />
+    </div>
+    <section className="current-situation">
+      <h2>Situation actuelle</h2>
+      <p className="muted">Indépendante de la période sélectionnée</p>
+      <div className="tile-grid" aria-label="Situation actuelle">
+        <Tile to="abonnements-actifs" icon="card" label="Abonnements actifs" value={summary?.active} tone="green" />
+        <Tile to="echeances-proches" icon="clock" label="Échéances proches" value={summary && summary.dueToday + summary.dueSeven} tone="orange" />
+        <Tile to="abonnements-expires" icon="alert" label="Abonnements expirés" value={summary?.expired} tone="red" />
+        <Tile to="notifications" icon="bell" label="Rappels programmés" value={summary?.reminders} />
+      </div>
+    </section>
     <h2>Échéances prochaines</h2>
     <div className="stack">
       {summary?.upcoming.map(item => <div className="entry-with-action" key={item.reference}><RecordLink to={`abonnement-${item.reference}`} name={`${item.client} — ${item.group}`}
@@ -63,16 +102,6 @@ function Dashboard({ summary }: { summary?: Overview }) {
       </div>)}
       {!summary?.upcoming.length && <p className="card muted">{summary ? 'Aucune échéance dans les sept prochains jours.' : 'Échéances indisponibles.'}</p>}
     </div>
-    {finance && <details className="card dashboard-breakdown">
-      <summary>Détail de l’activité</summary>
-      <dl className="dashboard-list">
-        <div><dt>Échéances aujourd’hui</dt><dd>{summary?.dueToday}</dd></div>
-        <div><dt>Échéances dans les deux prochains jours</dt><dd>{summary?.dueTwo}</dd></div>
-        <div><dt>Encaissements aujourd’hui</dt><dd>{money(finance.day)}</dd></div>
-        <div><dt>Cette année</dt><dd>{money(finance.year)}</dd></div>
-        <div><dt>Dépenses du mois</dt><dd>{money(finance.expenses)}</dd></div>
-      </dl>
-    </details>}
   </>
 }
 

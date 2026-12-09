@@ -22,7 +22,9 @@ function messageUrl(client: Client | undefined, service: string, expiry: string,
   if (!client || client.deleted_at) return
   const template = templates.find(item => item.kind === (expired ? 'expired' : 'reminder'))
   if (!template) return
-  return whatsappUrl(client.whatsapp_normalized ?? client.phone_normalized, fillTemplate(template.body, {
+  const phone = client.whatsapp_normalized ?? client.phone_normalized
+  if (!phone) return
+  return whatsappUrl(phone, fillTemplate(template.body, {
     customer: client.full_name, service, expiration: expiry,
     duration: period ? `${period.duration_quantity} ${unitLabels[period.duration_unit]}` : '',
   }))
