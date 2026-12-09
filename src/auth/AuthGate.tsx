@@ -3,6 +3,8 @@ import type { FormEvent, ReactNode } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { ShieldCheck } from 'lucide-react'
 import { App } from '../App'
+import { browserSubscription } from '../push/PushSettings'
+import { unsubscribeCurrentBrowser } from '../push/pwa'
 import { Management } from '../management/Management'
 import { supabase } from './supabase'
 
@@ -271,6 +273,16 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
   async function signOut() {
     setMessage('')
     try {
+      if (verified?.organization) {
+        const push = await browserSubscription()
+        if (push) {
+          try {
+            await client.rpc('manage_push_device', { target_org: verified.organization, action: 'retire_current',
+              details: { endpoint: push.endpoint } }).abortSignal(AbortSignal.timeout(3000))
+          } catch { /* Local unsubscription still runs if the registry is unavailable. */ }
+        }
+      }
+      void unsubscribeCurrentBrowser().catch(() => undefined)
       const { error } = await client.auth.signOut({ scope: 'local' })
       if (error) throw error
       setRecovery(false)

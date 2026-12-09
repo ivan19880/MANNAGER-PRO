@@ -1,0 +1,23 @@
+# Phase 6 · PWA et Web Push iPhone
+
+Le manifeste permet une installation en mode autonome. Le Service Worker reçoit les événements Push et ouvre uniquement une route interne après connexion. Il affiche une page hors ligne pour les navigations échouées et ne met en cache aucune donnée métier, réponse API ou session.
+
+Dans **Compte et sécurité → Gérer mes notifications Push**, l’abonnement est demandé après un clic. Chaque compte peut enregistrer ses appareils, les activer, les retirer et gérer les types de rappels reçus. Les détails sur l’écran verrouillé sont masqués par défaut. Le bouton de test ajoute un envoi à la file. Le dernier état technique est accessible dans la fiche de l’appareil.
+
+Le Cron PostgreSQL crée les événements. Le serveur Edge revendique au plus huit envois par invocation, avec un bail, quatre tentatives au maximum, traitement du statut 429 et purge des coordonnées Push après une réponse 404 ou 410. Les rappels J-7, J-2 et J-0 restent configurables via la phase 5. Les échecs du téléphone ne retirent pas la notification du centre interne. Le statut « accepté » indique que le service Push a accepté l’envoi. iOS et le réseau déterminent l’affichage et le délai.
+
+## Configuration du projet dédié
+
+Sur `cqwlrlzhcphtygoctvvx`, le secret Cron et la paire VAPID sont générés par Supabase et stockés dans Vault. La fonction Edge utilise ses identifiants de service et des RPC réservées à `service_role`. Le build reçoit uniquement les paramètres publics, dont `VITE_VAPID_PUBLIC_KEY`. La paire existante ne doit pas être régénérée lors des mises à jour.
+
+## Cron
+
+Sur le seul projet dédié, `scripts/activate-reminder-cron.sql` alimente le centre toutes les cinq minutes et `scripts/activate-push-cron.sql` déclenche la fonction Edge à la minute suivante. Vérifier les exécutions dans Cron et le résultat technique de l’appareil. Le rythme représente au plus 8 928 invocations Edge par mois de 31 jours, dans le quota Free de 500 000. [Limites Edge](https://supabase.com/docs/guides/functions/limits) · [Quota](https://supabase.com/docs/guides/functions/pricing)
+
+## Aperçu HTTPS privé par authentification
+
+Le Worker provisoire porte le nom distinct `ivanovich-subscription-manager-iphone` et utilise `wrangler.iphone.jsonc`. Confirmer le compte Free, le sous-domaine Workers et la disponibilité du nom avant exécution. Construire avec uniquement les trois paramètres publics du projet dédié. Puis utiliser `npx wrangler deploy --config wrangler.iphone.jsonc`. Le Worker expose le socle et la connexion HTTPS. Les routes métier et les données restent protégées par Supabase Auth et RLS. Enregistrer l’URL de récupération exacte dans les réglages Auth si la récupération doit être testée.
+
+## Valider sur iPhone
+
+Sous iOS 16.4 ou ultérieur, ouvrir l’URL HTTPS dans Safari, choisir **Partager → Sur l’écran d’accueil**, puis lancer l’application depuis cette icône. Se connecter, activer les notifications depuis les paramètres de l’appareil et mettre un test en file. Fermer l’application, verrouiller l’iPhone et éteindre l’ordinateur. Vérifier la réception puis le lien depuis la notification. Répéter avec un vrai rappel dû dans la fenêtre de test. La connexion Internet de l’iPhone, le serveur actif et les autorisations iOS restent nécessaires. [Web Push sous iOS et iPadOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)

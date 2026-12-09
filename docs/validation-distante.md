@@ -1,6 +1,6 @@
 # Validation distante · Phases 3 et 4
 
-Cible unique : projet Supabase `ivanovich-subscription-manager`, référence `cqwlrlzhcphtygoctvvx`. L’historique contient déjà les deux migrations de phase 2.
+Cible unique : projet Supabase `ivanovich-subscription-manager`, référence `cqwlrlzhcphtygoctvvx`. Les migrations 3 et 4 ont été appliquées et vérifiées en transaction annulée sur ce projet. Le tableau décrit les interventions réalisées.
 
 | Intervention soumise à autorisation | Effet |
 | --- | --- |

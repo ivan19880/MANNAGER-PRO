@@ -2,7 +2,7 @@
 
 Application privée de gestion des abonnements numériques de Streaming by Ivanovich. Français, FCFA (XAF), fuseau initial `Africa/Douala`.
 
-**Phase 5** · Gestion métier, rappels PostgreSQL et centre de notifications. Sans configuration Supabase, l’application affiche le socle local. Web Push est prévu en phase 6.
+**Phase 6** · Gestion métier, rappels PostgreSQL, centre de notifications et PWA Web Push. Les tâches distantes et le Web Push nécessitent une configuration et une activation explicites.
 
 ## Démarrage local
 
@@ -33,3 +33,4 @@ npm run cloudflare:check
 - [Phase 4 : paiements, renouvellements et dépenses](docs/finances.md)
 - [Rappels automatiques et Cron](docs/rappels.md)
 - [Validation distante et première connexion](docs/validation-distante.md)
+- [Phase 6 : PWA, Web Push et activation du Cron](docs/web-push.md)

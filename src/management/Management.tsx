@@ -6,6 +6,7 @@ import type { SaveClient } from './Clients'
 import { Subscriptions } from './Subscriptions'
 import { Expenses, Finance } from './Finance'
 import { Renewals } from './Renewals'
+import { PushSettings } from '../push/PushSettings'
 import { Reminders, ReminderSettings } from './Reminders'
 import type { Notice, Receipt, Reminder, ReminderOverride, Rule } from './Reminders'
 import { overview } from './overview'
@@ -60,6 +61,15 @@ export function Management({ db, org, administrator, online, report }: {
     })
     return () => { active = false }
   }, [db, org, online, reload, administrator, report])
+
+  useEffect(() => {
+    if (!data || !online || !/^#abonnement-SUB-[0-9]{6,}$/.test(window.location.hash)) return
+    const detail = document.getElementById(window.location.hash.slice(1))
+    if (detail instanceof HTMLDetailsElement) {
+      detail.open = true
+      detail.scrollIntoView()
+    }
+  }, [data, online])
 
   async function mutate(work: () => Promise<unknown>) {
     if (locked.current || !navigator.onLine) return false
@@ -124,6 +134,7 @@ export function Management({ db, org, administrator, online, report }: {
     <Renewals {...data} administrator={administrator} current={data.periods} periods={data.allPeriods}
       selected={renewing} onSelect={setRenewing} today={today} stamp={stamp} busy={busy} write={(request, details) => financialWrite('renew_subscription', request, details)} correction={correction} />
     {administrator && <Expenses {...data} periods={data.allPeriods} stamp={stamp} busy={busy} write={(request, details) => financialWrite('record_expense', request, details)} />}
+    <PushSettings db={db} org={org} />
     <Reminders {...data} now={data.quotedAt} busy={busy} mark={(id, archive) => mutate(async () => {
       const { error: problem } = await db.rpc('update_notification_receipts', { target_org: org, target_notification: id, archive })
       if (problem) throw problem
