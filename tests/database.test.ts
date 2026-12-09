@@ -30,7 +30,7 @@ before(async () => {
   `)
   const migration = new URL('../supabase/migrations/20261208213109_foundation.sql', import.meta.url)
   await db.exec(await readFile(migration, 'utf8'))
-  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261209043248_automated_reminders.sql', '20261209043255_web_push.sql', '20261209055132_contact_history.sql', '20261209055137_administration_and_backups.sql', '20261209055143_exact_subscription_times.sql', '20261209110349_client_erasure.sql']) {
+  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261209043248_automated_reminders.sql', '20261209043255_web_push.sql', '20261209055132_contact_history.sql', '20261209055137_administration_and_backups.sql', '20261209055143_exact_subscription_times.sql', '20261209110349_client_erasure.sql', '20261209114318_confirmed_client_trash_closure.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'))
   }
   const { rows } = await db.query<{ id: string }>("select id from public.organizations where slug = 'streaming-by-ivanovich'")
@@ -618,4 +618,39 @@ test('suppression définitive confirmée, isolée et compatible avec l’histori
   assert.deepEqual((await asUser(admin, () => db.query(signup,[organization]),'aal2')).rows,before.rows)
   await assert.rejects(db.query("insert into public.clients(id,organization_id,full_name,phone) values($1,$2,'Réimport fictif','699000071')",[bare.id,organization]),{code:'22023'})
   assert.equal((await db.query("select id from public.audit_logs where action in ('permanently_deleted','anonymized') and reference=any($1)",[[bare.reference,historical.reference]])).rows.length,2)
+})
+
+test('clôture confirmée avant corbeille : autorisations, paiements et restauration', async () => {
+  const customer = (await db.query<{ id: string; updated_at: string }>(
+    "insert into public.clients(organization_id,full_name,phone) values($1,'Clôture fictive','699000079') returning id,updated_at::text",
+    [organization])).rows[0]!
+  const group = (await db.query<{ id: string }>('select id from public.service_groups where organization_id=$1 limit 1',[organization])).rows[0]!
+  const period = (await db.query<{ id: string; subscription_id: string }>(`
+    with sub as (insert into public.subscriptions(organization_id,client_id,group_id)
+      values($1,$2,$3) returning id)
+    insert into public.subscription_periods(organization_id,group_id,subscription_id,duration_quantity,duration_unit,activation_date,expiration_date,normal_price_xaf)
+      select $1,$3,id,1,'month','2020-01-01','2090-02-01',2000 from sub returning id,subscription_id`,
+    [organization,customer.id,group.id])).rows[0]!
+  await db.query(`insert into public.payments(organization_id,subscription_id,period_id,status,amount_xaf,method,occurred_at,recorded_by,updated_by,actor_label)
+    values($1,$2,$3,'paid',2000,'cash','2020-01-01',$4,$4,'Admin fictif')`, [organization,period.subscription_id,period.id,admin])
+  const reminder = (await db.query<{ id: string }>(`insert into public.reminders(organization_id,subscription_id,period_id,rule_id,expiration_date,scheduled_at)
+    select $1,$2,$3,id,'2090-02-01',now()+interval '1 day' from public.reminder_rules where organization_id=$1 limit 1 returning id`,
+    [organization,period.subscription_id,period.id])).rows[0]!
+  const call = 'select public.trash_client_with_closure($1,$2,$3,$4)'
+  const args = [organization,customer.id,customer.updated_at,true]
+  await asUser(null, () => assert.rejects(db.query(call,args),{code:'42501'}))
+  await asUser(manager, () => assert.rejects(db.query(call,args),{code:'42501'}))
+  await asUser(otherAdmin, () => assert.rejects(db.query(call,args),{code:'42501'}))
+  await asUser(admin, () => assert.rejects(db.query(call,[organization,customer.id,customer.updated_at,false]),{code:'22023'}),'aal2')
+  await asUser(admin, () => assert.rejects(db.query(call,[organization,customer.id,'2000-01-01',true]),{code:'40001'}),'aal2')
+  await asUser(admin, () => assert.rejects(db.query('select public.set_client_trash($1,$2,true,$3)',args.slice(0,3)),{code:'22023'}),'aal2')
+  await asUser(admin, () => db.query(call,args),'aal2')
+  const moved = (await db.query<{ updated_at: string }>('select updated_at::text from public.clients where id=$1 and deleted_at is not null',[customer.id])).rows[0]!
+  assert.ok(moved)
+  assert.deepEqual((await db.query('select administrative_status from public.subscriptions where id=$1',[period.subscription_id])).rows,[{administrative_status:'cancelled'}])
+  assert.deepEqual((await db.query('select amount_xaf from public.payments where period_id=$1',[period.id])).rows,[{amount_xaf:2000}])
+  assert.equal((await db.query('select id from public.reminders where id=$1 and cancelled_at is not null',[reminder.id])).rows.length,1)
+  await asUser(admin, () => db.query('select public.set_client_trash($1,$2,false,$3)',[organization,customer.id,moved.updated_at]),'aal2')
+  assert.equal((await db.query('select id from public.clients where id=$1 and deleted_at is null',[customer.id])).rows.length,1)
+  assert.deepEqual((await db.query('select administrative_status from public.subscriptions where id=$1',[period.subscription_id])).rows,[{administrative_status:'cancelled'}])
 })
