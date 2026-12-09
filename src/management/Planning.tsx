@@ -131,7 +131,7 @@ function ContactComposer({ data, templates, contacts, busy, contact, scope }: {
   const ready = Boolean(customer && (kind === 'custom' || (sub && period)))
   const result = renderMessage(templates.find(item => item.kind === kind)?.body ?? defaultTemplates[kind],valuesFor(data,customer,sub,kind))
   const body = ready ? edited ?? result.text : ''
-  const unresolved = /\[[^\[\]\n]+\]/.test(body)
+  const unresolved = /\[[^[\]\n]+\]/.test(body)
   const complete = !result.missing.length || (edited !== null && edited.trim() !== result.text)
   const phone = customer?.whatsapp_normalized ?? customer?.phone_normalized
   const url = ready && body.trim() && !unresolved && complete && phone ? whatsappUrl(phone,body) : undefined

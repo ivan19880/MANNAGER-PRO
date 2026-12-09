@@ -36,11 +36,11 @@ export type TemplateValues = Partial<Record<VariableName,string>>
 const aliases: Record<string,string> = { 'Durée': 'Durée du forfait' }
 const canonical = (key: string) => key.replaceAll("'", "’").trim()
 export function unknownVariables(body: string) {
-  return [...new Set([...body.matchAll(/\[([^\[\]\n]+)\]/g)].map(m => canonical(m[1] ?? '')).filter(key => !variableNames.includes((aliases[key] ?? key) as VariableName)))]
+  return [...new Set([...body.matchAll(/\[([^[\]\n]+)\]/g)].map(m => canonical(m[1] ?? '')).filter(key => !variableNames.includes((aliases[key] ?? key) as VariableName)))]
 }
 export function renderMessage(body: string, values: TemplateValues) {
   const missing = new Set<string>()
-  const text = body.replace(/\[([^\[\]\n]+)\]/g, (_, raw: string) => {
+  const text = body.replace(/\[([^[\]\n]+)\]/g, (_, raw: string) => {
     const key = canonical(raw)
     const name = (aliases[key] ?? key) as VariableName
     if (!variableNames.includes(name) || values[name] === undefined || (name !== 'Signature' && !values[name]?.trim())) {
