@@ -20,7 +20,15 @@ export function IndependentAdmins({ db }: { db: SupabaseClient }) {
     if (error) { setItems(undefined); setNotice(message(error)); return }
     setItems(data as Administrator[])
   }, [db])
-  useEffect(() => { void reload() }, [reload])
+  useEffect(() => {
+    let active = true
+    void db.rpc('platform_admin_list').then(({ data, error }) => {
+      if (!active) return
+      if (error) { setItems(undefined); setNotice(message(error)); return }
+      setItems(data as Administrator[])
+    })
+    return () => { active = false }
+  }, [db])
 
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
