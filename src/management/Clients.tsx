@@ -104,8 +104,8 @@ export function Clients({ clients, subscriptions, periods, payments, renewals, s
               {phone && <a href={`https://wa.me/${phone.slice(1)}`} target="_blank" rel="noreferrer"><Phone size={15} /> WhatsApp</a>}
             </div>
             {confirm?.id === customer.id && <div className="business-actions" role="group" aria-label="Confirmation">
-              <span>{confirm.action === 'trash' ? (customer.deleted_at ? 'Restaurer cette fiche ?' : 'Mettre cette fiche à la corbeille et conserver son historique ?') : (customer.archived_at ? 'Désarchiver cette fiche ?' : 'Archiver cette fiche et conserver son historique ?')}</span>
-              <button type="button" disabled={busy} onClick={async () => { if (await (confirm.action === 'trash' ? trash(customer) : archive(customer))) setConfirm(null) }}>Confirmer</button>
+              <span>{confirm.action === 'trash' ? (customer.deleted_at ? 'Restaurer cette fiche ?' : 'Mettre cette fiche à la corbeille ? Les abonnements non expirés seront clôturés et les rappels annulés. Les paiements seront conservés. Restaurer la fiche ne réactivera pas ces abonnements.') : (customer.archived_at ? 'Désarchiver cette fiche ?' : 'Archiver cette fiche et conserver son historique ?')}</span>
+              <button type="button" disabled={busy} onClick={async () => { if (await (confirm.action === 'trash' ? trash(customer) : archive(customer))) setConfirm(null) }}>{confirm.action === 'trash' && !customer.deleted_at ? 'Confirmer et déplacer' : 'Confirmer'}</button>
               <button type="button" onClick={() => setConfirm(null)}>Annuler</button>
             </div>}
             {editing === customer.id && <ClientForm existing={customer} save={save} close={() => setEditing(null)} busy={busy} />}
