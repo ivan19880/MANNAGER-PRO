@@ -1,4 +1,4 @@
-import { whatsappScope } from './management/whatsapp'
+import { whatsappScope } from './management/whatsapp.ts'
 
 export const tabs = [
   { id: 'accueil', label: 'Accueil', icon: 'dashboard' },
@@ -48,4 +48,8 @@ export function parentRoute(route: string) {
 export function activeTab(route: string): string {
   const parent = parentRoute(route)
   return parent ? activeTab(parent) : route
+}
+
+export function activeTabIndex(route: string): number {
+  return Math.max(0, tabs.findIndex(tab => tab.id === activeTab(route)))
 }

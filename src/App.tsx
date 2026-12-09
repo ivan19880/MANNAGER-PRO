@@ -8,7 +8,7 @@ import { MessageCircle } from 'lucide-react'
 import { UpdatePrompt } from './push/UpdatePrompt'
 import { ReferenceIcon } from './ReferenceIcon'
 import { RecordLink, Tile } from './Interface'
-import { activeTab, currentRoute, parentRoute, tabs } from './navigation'
+import { activeTab, activeTabIndex, currentRoute, parentRoute, tabs } from './navigation'
 
 function subscribeToNetwork(callback: () => void) {
   window.addEventListener('online', callback)
@@ -129,7 +129,8 @@ export function App({ account, management }: { account?: ReactNode; management?:
       {management?.(online, report, route)}
       {!management && route !== 'accueil' && route !== 'configuration' && <p className="card muted">Connexion à Supabase requise.</p>}
     </main>
-    <nav className="navigation" aria-label="Navigation principale">
+    <nav className="navigation liquid-navigation" aria-label="Navigation principale">
+      <span className="liquid-navigation-track" aria-hidden="true"><span className="liquid-navigation-indicator" style={{ transform: `translateX(${activeTabIndex(route) * 100}%)` }} /></span>
       {tabs.map(tab => <a key={tab.id} href={`#${tab.id}`} aria-current={activeTab(route) === tab.id ? 'page' : undefined}>
         <ReferenceIcon name={tab.icon} /><span>{tab.label}</span>
       </a>)}
