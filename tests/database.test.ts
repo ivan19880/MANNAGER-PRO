@@ -20,7 +20,7 @@ before(async () => {
     create role service_role;
     create schema auth;
     grant usage on schema auth to anon, authenticated;
-    create table auth.users (id uuid primary key);
+    create table auth.users (id uuid primary key, email_confirmed_at timestamptz default now(), is_anonymous boolean not null default false);
     create table auth.mfa_factors (user_id uuid references auth.users, status text);
     create table auth.sessions (id uuid primary key, user_id uuid references auth.users);
     create function auth.jwt() returns jsonb language sql stable as
@@ -30,13 +30,13 @@ before(async () => {
   `)
   const migration = new URL('../supabase/migrations/20261208213109_foundation.sql', import.meta.url)
   await db.exec(await readFile(migration, 'utf8'))
-  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261209043248_automated_reminders.sql', '20261209043255_web_push.sql', '20261209044211_contact_history.sql']) {
+  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261209043248_automated_reminders.sql', '20261209043255_web_push.sql', '20261209055132_contact_history.sql', '20261209055137_administration_and_backups.sql', '20261209055143_exact_subscription_times.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'))
   }
   const { rows } = await db.query<{ id: string }>("select id from public.organizations where slug = 'streaming-by-ivanovich'")
   organization = rows[0]!.id
   for (const user of [admin, manager, outsider, otherAdmin]) {
-    await db.query('insert into auth.users values ($1)', [user])
+    await db.query('insert into auth.users(id) values ($1)', [user])
     await db.query('insert into auth.sessions values ($1, $1)', [user])
   }
   await db.query("insert into public.organizations (id, slug, name) values ($1, 'test-other', 'Autre espace')", [otherOrg])
@@ -339,7 +339,7 @@ test('Cron programme J-7, J-2 et J-0 à Douala puis publie une seule fois', asyn
   const reminders = await db.query<{ time: string }>(
     "select to_char(scheduled_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') as time from public.reminders where period_id=$1 and cancelled_at is null order by scheduled_at", [period],
   )
-  assert.deepEqual(reminders.rows.map(row => row.time), ['2028-06-23 08:00', '2028-06-28 08:00', '2028-06-30 08:00'])
+  assert.deepEqual(reminders.rows.map(row => row.time), ['2028-06-23 08:00', '2028-06-28 08:00', '2028-06-30 23:00'])
   await run('2028-06-23T07:59:59Z')
   await run('2028-06-23T08:00:00Z')
   await run('2028-06-23T08:01:00Z')
@@ -358,12 +358,19 @@ test('Cron programme J-7, J-2 et J-0 à Douala puis publie une seule fois', asyn
   await asUser(otherAdmin, async () => assert.equal((await db.query('select * from public.notifications where id=$1', [id])).rows.length, 0))
   await asUser(manager, () => assert.rejects(db.query('select private.run_reminder_job()'), { code: '42501' }))
 
-  await run('2028-06-30T09:00:00Z')
+  await run('2028-06-30T23:01:00Z')
   const after = await db.query<{ days_before: number }>(
     'select n.days_before from public.notifications n join public.reminders r on r.id=n.reminder_id where r.period_id=$1 order by n.created_at', [period],
   )
   assert.deepEqual(after.rows.map(row => row.days_before), [7, 0])
   assert.equal((await db.query('select * from public.reminders where period_id=$1 and skip_reason=\'missed\'', [period])).rows.length, 1)
+  await db.query(`update public.reminders r set scheduled_at='2028-06-30T08:00:00Z'
+    from public.reminder_rules rule where rule.id=r.rule_id and r.period_id=$1 and rule.days_before=0`, [period])
+  await db.query(`select private.reconcile_reminders(p.organization_id,p.subscription_id,'2028-06-30T12:00:00Z')
+    from public.subscription_periods p where p.id=$1`, [period])
+  assert.equal((await db.query(`select r.id from public.reminders r join public.reminder_rules rule on rule.id=r.rule_id
+    where r.period_id=$1 and rule.days_before=0`, [period])).rows.length,1)
+
 })
 
 test('Une modification de l’horaire, une exception et une suspension replanifient les échéances', async () => {
@@ -372,9 +379,9 @@ test('Une modification de l’horaire, une exception et une suspension replanifi
   )).rows[0]!
   await db.query("update public.settings set time_zone='Africa/Abidjan' where organization_id=$1", [organization])
   await db.query("update public.reminder_rules set local_time='10:30' where organization_id=$1 and days_before=2", [organization])
-  let result = await db.query<{ id: string }>("select private.run_reminder_job_at('2028-06-24T08:00:00Z') as id")
+  let result = await db.query<{ id: string }>("select private.run_reminder_job_at('2028-06-23T08:00:00Z') as id")
   assert.equal((await db.query<{ status: string }>('select status from public.job_runs where id=$1', [result.rows[0]?.id])).rows[0]?.status, 'succeeded')
-  const updated = await db.query('select id from public.reminders where period_id=$1 and scheduled_at=$2 and cancelled_at is null', [current.id, '2028-06-28T10:30:00Z'])
+  const updated = await db.query('select id from public.reminders where period_id=$1 and scheduled_at=$2 and cancelled_at is null', [current.id, '2028-06-28T09:30:00Z'])
   assert.equal(updated.rows.length, 1)
   await db.query(`insert into public.reminder_overrides (organization_id,subscription_id,period_id,rule_id,scheduled_at)
     select $1,$2,$3,id,'2028-06-29T13:40:00Z' from public.reminder_rules where organization_id=$1 and days_before=2`,
@@ -496,4 +503,63 @@ test('WhatsApp : modèle réservé au super administrateur et contact visible da
     await assert.rejects(db.query("insert into public.contact_logs(organization_id,subscription_id,kind,actor) values ($1,$2,'reminder',$3)",[organization,subscription,admin]), {code:'42501'})
   })
   await asUser(otherAdmin, async () => assert.equal((await db.query('select id from public.contact_logs')).rows.length, 0))
+})
+
+test('Échéance exacte, planification J-0 et conservation des heures lors du renouvellement', async () => {
+  const offer = (await db.query<{ group_id: string; id: string; price: number }>(`select p.group_id,p.id,least(p.price_xaf,
+    coalesce((select min(price_xaf) from public.promotions where plan_id=p.id and enabled and now() between starts_at and ends_at),p.price_xaf)) as price
+    from public.service_plans p join public.service_groups g on g.id=p.group_id where g.available and p.available limit 1`)).rows[0]!
+  const subscription = (await asUser(manager, () => db.query<{ id: string }>(`select public.save_subscription_at($1,null,$2,$3,$4,1,'month',
+    '2028-01-31T09:15:00+01:00','2028-02-29T18:42:00+01:00',0,$5,'open',null,null) as id`,
+  [organization,client,offer.group_id,offer.id,offer.price]))).rows[0]!.id
+  const { rows: [period] } = await db.query<{ id: string; updated_at: string; exact: string }>(
+    "select id,updated_at::text,expires_at::text as exact from public.current_subscription_periods where subscription_id=$1", [subscription])
+  assert.match(period!.exact,/2028-02-29 17:42:00/)
+  await db.query("update public.reminder_rules set enabled=true where days_before=0")
+  await db.query("select private.run_reminder_job_at('2028-02-20T09:00:00Z')")
+  assert.equal((await db.query(`select r.id from public.reminders r join public.reminder_rules rule on rule.id=r.rule_id
+    where r.period_id=$1 and rule.days_before=0 and r.scheduled_at='2028-02-29 17:42:00+00'`, [period!.id])).rows.length,1)
+  const details = { subscription_id:subscription, previous_period_id:period!.id, previous_updated_at:period!.updated_at,
+    plan_id:offer.id, duration_quantity:1,duration_unit:'month',reactivation_date:'2028-02-27',
+    reactivation_at:'2028-02-27T09:00:00+01:00',renewed_at:'2028-02-27T09:00:00+01:00',quoted_price:offer.price,payment:null }
+  await asUser(manager, () => db.query('select public.renew_subscription($1,$2,$3)',[organization,crypto.randomUUID(),details]))
+  const { rows: [latest] } = await db.query<{ opening: string; deadline: string }>(
+    "select activation_at::text as opening,expires_at::text as deadline from public.current_subscription_periods where subscription_id=$1",[subscription])
+  assert.match(latest!.opening,/2028-02-29 17:42:00/)
+  assert.match(latest!.deadline,/2028-03-29 17:42:00/)
+})
+
+test('Administration : journal privé, restauration additive et prévisualisation sans écriture', async () => {
+  type Snapshot = { version: number; data: Record<string,unknown[]> }
+  const backup = 'select public.export_business_backup($1) as value'
+  await asUser(manager, () => assert.rejects(db.query(backup,[organization]),{code:'42501'}))
+  const snapshot = (await asUser(admin, () => db.query<{ value: Snapshot }>(backup,[organization]),'aal2')).rows[0]!.value
+  assert.equal(snapshot.data.push_subscriptions,undefined)
+  assert.equal(snapshot.data.notification_deliveries,undefined)
+  const newId=crypto.randomUUID()
+  const clientRow=(await db.query<{ row: Record<string,unknown> }>('select to_jsonb(c) as row from public.clients c where id=$1',[client])).rows[0]!.row
+  snapshot.data.clients!.push({...clientRow,id:newId,full_name:'Restauration test',phone:'699991112'})
+  const restore='select public.restore_business_backup($1,$2,$3) as value'
+  const search="select id from public.search_audit_log($1,'backup','restore_additive',0)"
+  const foreign = structuredClone(snapshot)
+  const foreignClient = foreign.data.clients!.at(-1) as { organization_id: string }
+  foreignClient.organization_id = crypto.randomUUID()
+  await asUser(manager,() => assert.rejects(db.query(restore,[organization,snapshot,true]),{code:'42501'}))
+  await asUser(admin,() => assert.rejects(db.query(restore,[organization,foreign,true]),{code:'42501'}),'aal2')
+  await asUser(admin,async()=>{
+    const preview=await db.query<{ value: Record<string,number> }>(restore,[organization,snapshot,true])
+    assert.equal(preview.rows[0]?.value.clients,1)
+    assert.equal((await db.query('select id from public.clients where id=$1',[newId])).rows.length,0)
+    const write=await db.query<{ value: Record<string,number> }>(restore,[organization,snapshot,false])
+    assert.equal(write.rows[0]?.value.clients,1)
+    const repeat=await db.query<{ value: Record<string,number> }>(restore,[organization,snapshot,false])
+    assert.equal(repeat.rows[0]?.value.clients,0)
+    assert.equal((await db.query("select id from public.audit_logs where entity='backup'")).rows.length,2)
+    assert.equal((await db.query(search,[organization])).rows.length,2)
+  },'aal2')
+  await asUser(manager,async()=>{
+    assert.equal((await db.query('select id from public.audit_logs')).rows.length,0)
+    assert.equal((await db.query(search,[organization])).rows.length,0)
+    await assert.rejects(db.query("insert into public.audit_logs(organization_id,entity,reference,action) values($1,'a','b','c')",[organization]),{code:'42501'})
+  })
 })

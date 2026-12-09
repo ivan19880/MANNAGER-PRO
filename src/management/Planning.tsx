@@ -1,3 +1,4 @@
+import { doualaDateTime } from '../domain/exact-times'
 import { useState } from 'react'
 import { businessDate, money, unitLabels } from './data'
 import type { Client, Group, Period, Service, Subscription } from './data'
@@ -32,7 +33,7 @@ export function Messages({ data, templates, contacts, administrator, busy, updat
   const service = data.groups.find(item => item.id === sub?.group_id)?.name ?? ''
   const template = templates.find(item => item.kind === kind)
   const body = template && customer && period ? fillTemplate(template.body, {
-    customer: customer.full_name, service, expiration: period.expiration_date,
+    customer: customer.full_name, service, expiration: doualaDateTime(period.expires_at).slice(0, 10),
     duration: `${period.duration_quantity} ${unitLabels[period.duration_unit]}`,
   }) : ''
   const url = body && customer ? whatsappUrl(customer.whatsapp_normalized ?? customer.phone_normalized, body) : undefined
@@ -43,7 +44,7 @@ export function Messages({ data, templates, contacts, administrator, busy, updat
   for (const item of [...contacts].sort((a,b) => a.created_at.localeCompare(b.created_at))) latest.set(item.subscription_id, item)
   const toContact = personal.filter(item => {
     const current = data.periods.find(candidate => candidate.subscription_id === item.id)
-    return item.administrative_status === 'open' && current && current.expiration_date <= soon
+    return item.administrative_status === 'open' && current && doualaDateTime(current.expires_at).slice(0,10) <= soon
       && (!latest.has(item.id) || (latest.get(item.id)?.created_at ?? '') < current.updated_at)
   })
   const choices = filter === 'due' ? toContact : filter === 'contacted' ? personal.filter(item => latest.has(item.id)) : personal
@@ -92,9 +93,9 @@ export function Calendar({ data }: { data: Business }) {
     if (reference) entries.push({ id, reference, date, label, type, instant })
   }
   for (const period of data.allPeriods) {
-    add(period.id + '-start', period.subscription_id, period.activation_date, 'Activation', 'activation')
+    add(period.id + '-start', period.subscription_id, doualaDateTime(period.activation_at).slice(0,10), 'Activation', 'activation', period.activation_at)
   }
-  for (const period of data.periods) add(period.id + '-end', period.subscription_id, period.expiration_date, 'Expiration', 'expiration')
+  for (const period of data.periods) add(period.id + '-end', period.subscription_id, doualaDateTime(period.expires_at).slice(0,10), 'Expiration', 'expiration', period.expires_at)
   for (const event of data.reminders) if (!event.cancelled_at) add(event.id, event.subscription_id,
     businessDate(data.timeZone, Date.parse(event.scheduled_at)), 'Rappel', 'reminder', event.scheduled_at)
   for (const event of data.renewals) add(event.id, event.subscription_id, businessDate(data.timeZone, Date.parse(event.renewed_at)),
@@ -167,7 +168,7 @@ export function Statistics({ data, payments, expenses }: { data: Business; payme
       customerTotals.set(sub.client_id, distinct)
     }
   }
-  for (const period of data.allPeriods.filter(item => contains(item.activation_date))) {
+  for (const period of data.allPeriods.filter(item => contains(doualaDateTime(item.activation_at).slice(0,10)))) {
     const sub = data.subscriptions.find(item => item.id === period.subscription_id)
     const group = data.groups.find(item => item.id === sub?.group_id)
     const service = data.services.find(item => item.id === group?.service_id)
