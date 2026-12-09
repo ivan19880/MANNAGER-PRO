@@ -382,8 +382,10 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
   if (session === undefined || recoveryPending) return <AuthPanel title="Vérification de la session"><p role="status">Chargement…</p></AuthPanel>
   if (inviteToken) return <AuthPanel title="Invitation administrateur">
     <p>{session ? 'Déconnectez le compte actuel avant d’accepter cette invitation.' : 'Acceptez uniquement une invitation reçue directement du propriétaire.'}</p>
-    {session ? logout : <button type="button" disabled={redeeming} onClick={() => void redeemInvitation()}>Accepter l’invitation</button>}
-    <button type="button" className="text-button" disabled={redeeming} onClick={() => setInviteToken(undefined)}>Annuler</button>
+    <div style={{ display: 'grid', gap: 12, marginTop: 20 }}>
+      {session ? logout : <button type="button" style={{ background: '#2563eb', color: '#fff', border: '1px solid #2563eb', borderRadius: 12, padding: '14px 16px', minHeight: 48, fontWeight: 600 }} disabled={redeeming} onClick={() => void redeemInvitation()}>{redeeming ? 'Acceptation…' : 'Accepter l’invitation'}</button>}
+      <button type="button" style={{ background: '#fff', color: '#172235', border: '1px solid #fff', borderRadius: 12, padding: '14px 16px', minHeight: 48, fontWeight: 600 }} disabled={redeeming} onClick={() => setInviteToken(undefined)}>Annuler</button>
+    </div>
     <p role="status">{message}</p>
   </AuthPanel>
   if (!session) return <Credentials client={client} initialMessage={message} />
