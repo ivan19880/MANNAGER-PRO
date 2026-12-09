@@ -6,6 +6,7 @@ import { addDuration } from '../domain/subscription-dates'
 import { netAmount } from './finance'
 import { doualaDateTime } from '../domain/exact-times'
 import { Administration } from './Administration'
+import { IndependentAdmins } from './IndependentAdmins'
 import { Catalog } from './Catalog'
 import { Clients } from './Clients'
 import { ClientCard, ClientTrash } from './ClientCards'
@@ -43,8 +44,8 @@ async function load(db: SupabaseClient, org: string, administrator: boolean) {
   return { clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, timeZone: settings.data.time_zone as string, quotedAt: Date.now() }
 }
 
-export function Management({ db, org, administrator, online, report, route }: {
-  db: SupabaseClient; org: string; administrator: boolean; online: boolean; route: string; report: (value: Overview | undefined) => void
+export function Management({ db, org, administrator, platformOwner = false, online, report, route }: {
+  db: SupabaseClient; org: string; administrator: boolean; platformOwner?: boolean; online: boolean; route: string; report: (value: Overview | undefined) => void
 }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof load>>>()
   const [error, setError] = useState('')
@@ -107,6 +108,7 @@ export function Management({ db, org, administrator, online, report, route }: {
     }
   }
 
+  if (route === 'administrateurs') return platformOwner && online ? <IndependentAdmins db={db} /> : <p className="card muted">Accès réservé au propriétaire connecté.</p>
   if (!administrator && ['corbeille', 'depenses', 'nouvelle-depense', 'statistiques', 'journal', 'sauvegardes', 'regles-rappels', 'modeles-whatsapp'].includes(route)) {
     return <p className="card muted">Cette page est réservée au super administrateur.</p>
   }
@@ -196,7 +198,7 @@ export function Management({ db, org, administrator, online, report, route }: {
       <MenuRow to="historique-renouvellements" icon="history">Historique des renouvellements</MenuRow>
       <MenuRow to="abonnements-archives" icon="history">Archives</MenuRow>
     </div></>
-  else if (route === 'plus') screen = <PlusMenu administrator={administrator} />
+  else if (route === 'plus') screen = <PlusMenu administrator={administrator} platformOwner={platformOwner} />
   else if (route === 'reglages') screen = <><h1>Réglages</h1><div className="stack">
     {administrator && <MenuRow to="regles-rappels" icon="clock">Rappels automatiques</MenuRow>}
     <MenuRow to="appareils-push" icon="bell">Notifications Push</MenuRow>
@@ -275,7 +277,7 @@ function ClientMenu({ clients, count, newCount, followupCount, contactCount, adm
   </>
 }
 
-function PlusMenu({ administrator }: { administrator: boolean }) {
+function PlusMenu({ administrator, platformOwner }: { administrator: boolean; platformOwner: boolean }) {
   return <><h1>Plus</h1>
     <p className="eyebrow">Gestion commerciale</p>
     <div className="stack">
@@ -291,6 +293,7 @@ function PlusMenu({ administrator }: { administrator: boolean }) {
       {administrator && <><MenuRow to="journal" icon="history">Journal d’activité</MenuRow>
         <MenuRow to="sauvegardes" icon="database">Sauvegardes</MenuRow></>}
       <MenuRow to="reglages" icon="settings">Réglages</MenuRow>
+      {platformOwner && <MenuRow to="administrateurs" icon="shield">Gestion des administrateurs</MenuRow>}
       <MenuRow to="configuration" icon="shield">Sécurité du compte</MenuRow>
     </div>
   </>
