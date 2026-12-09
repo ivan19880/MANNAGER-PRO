@@ -224,9 +224,9 @@ function getRecoveryRequest(client: SupabaseClient) {
 
 const recoveryRequest = supabase ? getRecoveryRequest(supabase) : null
 const invitationToken = (() => {
-  const match = /^#invitation=([a-fA-F0-9]{32,256})$/.exec(window.location.hash)
+  const match = /^#invitation=([a-fA-F0-9]{32,256})(?:&type=(invite|magiclink))?$/.exec(window.location.hash)
   if (window.location.hash.startsWith('#invitation=')) window.history.replaceState(null, '', window.location.pathname + window.location.search)
-  return match?.[1]
+  return match ? { hash: match[1]!, type: match[2] === 'magiclink' ? 'magiclink' as const : 'invite' as const } : undefined
 })()
 
 function AcceptInvitation({ client, onDone }: { client: SupabaseClient; onDone: () => void }) {
@@ -366,7 +366,7 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
     if (!inviteToken || session || redeeming) return
     setRedeeming(true); setMessage('')
     try {
-      const { error } = await client.auth.verifyOtp({ token_hash: inviteToken, type: 'invite' })
+      const { error } = await client.auth.verifyOtp({ token_hash: inviteToken.hash, type: inviteToken.type })
       if (error) throw error
       setInviteToken(undefined)
       setRetry(n => n + 1)
