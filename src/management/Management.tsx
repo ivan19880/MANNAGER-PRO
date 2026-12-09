@@ -6,6 +6,8 @@ import type { SaveClient } from './Clients'
 import { Subscriptions } from './Subscriptions'
 import { Expenses, Finance } from './Finance'
 import { Renewals } from './Renewals'
+import { Calendar, Messages, Statistics } from './Planning'
+import type { Contact, Template } from './Planning'
 import { PushSettings } from '../push/PushSettings'
 import { Reminders, ReminderSettings } from './Reminders'
 import type { Notice, Receipt, Reminder, ReminderOverride, Rule } from './Reminders'
@@ -16,7 +18,7 @@ import { businessDate, message, rows, saveRow } from './data'
 import type { Client, Group, Period, Plan, Promotion, ReferencePrice, Service, Subscription } from './data'
 
 async function load(db: SupabaseClient, org: string, administrator: boolean) {
-  const [clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, settings] = await Promise.all([
+  const [clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, settings] = await Promise.all([
     rows<Client>(db, 'clients', org), rows<Service>(db, 'services', org), rows<Group>(db, 'service_groups', org),
     rows<Plan>(db, 'service_plans', org), rows<Promotion>(db, 'promotions', org),
     rows<ReferencePrice>(db, 'service_reference_prices', org, 'service_id'),
@@ -26,10 +28,11 @@ async function load(db: SupabaseClient, org: string, administrator: boolean) {
     rows<Notice>(db, 'notifications', org), rows<Receipt>(db, 'notification_receipts', org, 'notification_id'),
     rows<Reminder>(db, 'reminders', org), rows<Rule>(db, 'reminder_rules', org),
     administrator ? rows<ReminderOverride>(db, 'reminder_overrides', org, 'period_id') : Promise.resolve([]),
+    rows<Template>(db, 'message_templates', org), rows<Contact>(db, 'contact_logs', org),
     db.from('settings').select('time_zone').eq('organization_id', org).single(),
   ])
   if (settings.error) throw settings.error
-  return { clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, timeZone: settings.data.time_zone as string, quotedAt: Date.now() }
+  return { clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, timeZone: settings.data.time_zone as string, quotedAt: Date.now() }
 }
 
 export function Management({ db, org, administrator, online, report }: {
@@ -42,6 +45,7 @@ export function Management({ db, org, administrator, online, report }: {
   const [reload, setReload] = useState(0)
   const [renewing, setRenewing] = useState<string | null>(null)
   const locked = useRef(false)
+  const openedHash = useRef('')
 
   useEffect(() => {
     if (!online) return
@@ -63,12 +67,24 @@ export function Management({ db, org, administrator, online, report }: {
   }, [db, org, online, reload, administrator, report])
 
   useEffect(() => {
-    if (!data || !online || !/^#abonnement-SUB-[0-9]{6,}$/.test(window.location.hash)) return
-    const detail = document.getElementById(window.location.hash.slice(1))
-    if (detail instanceof HTMLDetailsElement) {
-      detail.open = true
-      detail.scrollIntoView()
+    if (!data || !online) return
+    const openSubscription = () => {
+      const hash = window.location.hash
+      if (!/^#abonnement-SUB-[0-9]{6,}$/.test(hash)) {
+        openedHash.current = ''
+        return
+      }
+      if (openedHash.current === hash) return
+      const detail = document.getElementById(hash.slice(1))
+      if (detail instanceof HTMLDetailsElement) {
+        detail.open = true
+        detail.scrollIntoView({ block: 'start', inline: 'nearest' })
+        openedHash.current = hash
+      }
     }
+    openSubscription()
+    window.addEventListener('hashchange', openSubscription)
+    return () => window.removeEventListener('hashchange', openSubscription)
   }, [data, online])
 
   async function mutate(work: () => Promise<unknown>) {
@@ -157,6 +173,13 @@ export function Management({ db, org, administrator, online, report }: {
         const { error: problem } = await db.from('settings').update({ time_zone: timeZone }).eq('organization_id', org)
         if (problem) throw problem
       })} />}
+    <div className="business-actions"><a href="#whatsapp">WhatsApp</a><a href="#calendrier">Calendrier</a>
+      {administrator && <a href="#statistiques">Statistiques</a>}</div>
+    <Messages data={data} templates={data.templates} contacts={data.contacts} administrator={administrator} busy={busy}
+      update={(template, body) => mutate(() => saveRow(db, org, 'message_templates', { body }, template))}
+      contact={(subscription, kind) => mutate(() => saveRow(db, org, 'contact_logs', { subscription_id: subscription, kind }))} />
+    <Calendar data={data} />
+    {administrator && <Statistics data={data} payments={data.payments} expenses={data.expenses} />}
     <Catalog {...data} administrator={administrator} busy={busy}
       save={(table, values, entry) => mutate(() => saveRow(db, org, table, values, entry))} />
   </div>

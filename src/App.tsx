@@ -55,7 +55,7 @@ export function App({ account, management }: { account?: ReactNode; management?:
             <a key={href} href={href}><Icon size={19} aria-hidden="true" /><span>{label}</span></a>
           ))}
         </nav>
-        <div className="sidebar-footer"><ShieldCheck size={19} aria-hidden="true" /><div>{account ? 'Espace privé' : 'Environnement local'}<small>V2.0 · Phase 6</small></div></div>
+        <div className="sidebar-footer"><ShieldCheck size={19} aria-hidden="true" /><div>{account ? 'Espace privé' : 'Environnement local'}<small>V2.0 · Phase 7</small></div></div>
       </aside>
       <div className="workspace">
         <header className="topbar">

@@ -59,7 +59,7 @@ export function Clients({ clients, subscriptions, periods, payments, renewals, s
         const history = payments.filter(item => ids.has(item.subscription_id)).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
         const renewalsNumber = renewals.filter(item => ids.has(item.subscription_id)).length
         const total = history.reduce((sum, item) => sum + netAmount(item), 0n)
-        return <details key={customer.id} open={editing === customer.id || undefined}>
+        return <details key={customer.id}>
           <summary><strong>{customer.full_name}</strong><span>{customer.reference} · {customer.phone_normalized}</span></summary>
           <div className="business-detail">
             <p>{customer.email ?? 'Adresse e-mail non renseignée'} · {customer.country}</p>

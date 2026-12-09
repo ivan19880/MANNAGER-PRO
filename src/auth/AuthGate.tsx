@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { ShieldCheck } from 'lucide-react'
 import { App } from '../App'
 import { browserSubscription } from '../push/PushSettings'
 import { unsubscribeCurrentBrowser } from '../push/pwa'
-import { Management } from '../management/Management'
+const Management = lazy(() => import('../management/Management').then(module => ({ default: module.Management })))
 import { supabase } from './supabase'
 
 type Access = 'checking' | 'allowed' | 'denied' | 'mfa' | 'error'
@@ -218,9 +218,24 @@ function getRecoveryRequest(client: SupabaseClient) {
 
 const recoveryRequest = supabase ? getRecoveryRequest(supabase) : null
 
+function sessionIdentity(session: Session) {
+  // Used only to retain the existing shell while the same session is rechecked.
+  // Account membership and permissions still come from the database.
+  try {
+    const encoded = session.access_token.split('.')[1]
+    if (!encoded) return undefined
+    const claims: { sub?: string; session_id?: string; aal?: string } =
+      JSON.parse(atob(encoded.replaceAll('-', '+').replaceAll('_', '/')))
+    if (claims.sub === session.user.id && claims.session_id && (claims.aal === 'aal1' || claims.aal === 'aal2')) {
+      return [claims.sub, claims.session_id, claims.aal].join(':')
+    }
+  } catch { /* A malformed token must never retain authorization. */ }
+  return undefined
+}
+
 function ConnectedApp({ client }: { client: SupabaseClient }) {
   const [session, setSession] = useState<Session | null>()
-  const [verified, setVerified] = useState<{ token: string; access: Access; role?: Role; organization?: string; mfaConfigured?: boolean }>()
+  const [verified, setVerified] = useState<{ token: string; identity?: string; access: Access; role?: Role; organization?: string; mfaConfigured?: boolean }>()
   const [recovery, setRecovery] = useState(Boolean(recoveryRequest))
   const [recoveryPending, setRecoveryPending] = useState(Boolean(recoveryRequest))
   const [message, setMessage] = useState('')
@@ -244,10 +259,12 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
     if (!session) return
     let active = true
     const token = session.access_token
+    const userId = session.user.id
+    const identity = sessionIdentity(session)
     async function verifyAccess() {
       try {
         const { data: user, error: identityError } = await client.auth.getUser()
-        if (identityError || !user.user) throw identityError ?? new Error('Session invalide.')
+        if (identityError || user.user?.id !== userId) throw identityError ?? new Error('Session invalide.')
         const { data: assurance, error: mfaError } = await client.auth.mfa.getAuthenticatorAssuranceLevel()
         if (mfaError || !assurance) throw mfaError ?? new Error('Facteur indisponible.')
         if (!active) return
@@ -260,7 +277,7 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
         if (error) throw error
         if (!active) return
         const resolvedRole = data?.role === 'super_admin' || data?.role === 'manager' ? data.role : undefined
-        setVerified({ token, access: resolvedRole ? 'allowed' : 'denied', role: resolvedRole,
+        setVerified({ token, identity, access: resolvedRole ? 'allowed' : 'denied', role: resolvedRole,
           organization: data?.organization_id, mfaConfigured: assurance.nextLevel === 'aal2' })
       } catch {
         if (active) setVerified({ token, access: 'error' })
@@ -293,7 +310,9 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
     }
   }
 
-  const authorization = verified && verified.token === session?.access_token ? verified : undefined
+  const identity = session && sessionIdentity(session)
+  const authorization = verified && session && (verified.token === session.access_token ||
+    (verified.access === 'allowed' && Boolean(identity) && verified.identity === identity)) ? verified : undefined
   const { access = 'checking', role, organization, mfaConfigured } = authorization ?? {}
   const logout = <button className="text-button" onClick={() => void signOut()}>Se déconnecter</button>
   if (session === undefined || recoveryPending) return <AuthPanel title="Vérification de la session"><p role="status">Chargement…</p></AuthPanel>
@@ -315,7 +334,7 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
   if (recovery) return <AuthPanel title="Choisir un nouveau mot de passe"><PasswordForm client={client} recovery onSaved={() => void signOut()} />{logout}<p role="status">{message}</p></AuthPanel>
 
   return (
-    <App management={(online, report) => <Management key={organization} db={client} org={organization} administrator={role === 'super_admin'} online={online} report={report} />} account={
+    <App management={(online, report) => <Suspense fallback={<p role="status">Chargement des données métier…</p>}><Management key={organization} db={client} org={organization} administrator={role === 'super_admin'} online={online} report={report} /></Suspense>} account={
       <div className="account-section">
         <p>{role === 'super_admin' ? 'Super administrateur' : 'Gestionnaire'} · {session.user.email}</p>
         <details><summary>Mot de passe et sécurité</summary>
