@@ -15,7 +15,7 @@ const parents: Record<string, string> = {
   'nouvel-abonnement': 'abonnements', renouvellements: 'abonnements', 'historique-renouvellements': 'abonnements',
   'nouveau-paiement': 'paiements',
   catalogue: 'plus', promotions: 'plus', depenses: 'plus', 'nouvelle-depense': 'depenses', calendrier: 'plus', statistiques: 'plus',
-  journal: 'plus', sauvegardes: 'plus', reglages: 'plus', configuration: 'plus', whatsapp: 'plus',
+  journal: 'plus', sauvegardes: 'plus', administrateurs: 'plus', reglages: 'plus', configuration: 'plus', whatsapp: 'plus',
   'appareils-push': 'reglages', 'regles-rappels': 'reglages', 'modeles-whatsapp': 'reglages',
 }
 
