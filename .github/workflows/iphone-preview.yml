@@ -50,7 +50,7 @@ jobs:
           echo "Vérification de facturation réussie : aucun abonnement Workers payant détecté."
           # Only update the dedicated worker previously deployed by this repository.
           get "workers/scripts/$WORKER_NAME/deployments" "$RUNNER_TEMP/ivn-deployments.json"
-          jq -e '[.result.deployments[0].versions[]?.version_id] | index("b9b51f0c-68d8-46bf-9ed8-7db0e698582b") != null' \
+          jq -e '[.result.deployments[0].versions[]?.version_id] | index("83220b54-5c6a-4af9-bd89-2fc386c7bf38") != null' \
             "$RUNNER_TEMP/ivn-deployments.json" >/dev/null || { echo "::error::L’origine du Worker dédié n’a pas été confirmée."; exit 1; }
           echo "url=https://ivanovich-subscription-manager-iphone.ivanovich-subscriptions-ivn19880.workers.dev" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
@@ -59,7 +59,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run lint && npm test && npm run build
+      - run: npm run lint && npm run typecheck && npm test && npm run build
       - run: npx --no-install wrangler deploy --config wrangler.iphone.jsonc
       - name: Vérifier HTTPS et les ressources PWA
         env:
@@ -67,6 +67,7 @@ jobs:
         run: |
           curl -fsS --retry 8 --retry-delay 6 --retry-all-errors --max-time 20 "$PREVIEW_URL/" -o "$RUNNER_TEMP/ivn-index.html"
           grep -q 'Ivanovich Subscription Manager' "$RUNNER_TEMP/ivn-index.html"
+          cmp dist/index.html "$RUNNER_TEMP/ivn-index.html"
           curl -fsS --max-time 20 "$PREVIEW_URL/manifest.webmanifest" | jq -e '.display == "standalone"'
           curl -fsS --max-time 20 "$PREVIEW_URL/sw.js" | grep -q 'notificationclick'
           echo "URL_HTTPS_IOS=$PREVIEW_URL"

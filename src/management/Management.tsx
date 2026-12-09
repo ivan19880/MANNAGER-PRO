@@ -1,22 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { doualaDateTime } from '../domain/exact-times'
+import { Administration } from './Administration'
 import { Catalog } from './Catalog'
 import { Clients } from './Clients'
 import type { SaveClient } from './Clients'
 import { Subscriptions } from './Subscriptions'
 import { Expenses, Finance } from './Finance'
 import { Renewals } from './Renewals'
+import { Calendar, Messages, Statistics } from './Planning'
+import type { Contact, Template } from './Planning'
 import { PushSettings } from '../push/PushSettings'
 import { Reminders, ReminderSettings } from './Reminders'
 import type { Notice, Receipt, Reminder, ReminderOverride, Rule } from './Reminders'
 import { overview } from './overview'
 import type { Overview } from './overview'
 import type { Expense, FinancialOperation, Payment, Renewal } from './finance'
-import { businessDate, message, rows, saveRow } from './data'
+import { message, rows, saveRow } from './data'
 import type { Client, Group, Period, Plan, Promotion, ReferencePrice, Service, Subscription } from './data'
 
 async function load(db: SupabaseClient, org: string, administrator: boolean) {
-  const [clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, settings] = await Promise.all([
+  const [clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, settings] = await Promise.all([
     rows<Client>(db, 'clients', org), rows<Service>(db, 'services', org), rows<Group>(db, 'service_groups', org),
     rows<Plan>(db, 'service_plans', org), rows<Promotion>(db, 'promotions', org),
     rows<ReferencePrice>(db, 'service_reference_prices', org, 'service_id'),
@@ -26,10 +30,11 @@ async function load(db: SupabaseClient, org: string, administrator: boolean) {
     rows<Notice>(db, 'notifications', org), rows<Receipt>(db, 'notification_receipts', org, 'notification_id'),
     rows<Reminder>(db, 'reminders', org), rows<Rule>(db, 'reminder_rules', org),
     administrator ? rows<ReminderOverride>(db, 'reminder_overrides', org, 'period_id') : Promise.resolve([]),
+    rows<Template>(db, 'message_templates', org), rows<Contact>(db, 'contact_logs', org),
     db.from('settings').select('time_zone').eq('organization_id', org).single(),
   ])
   if (settings.error) throw settings.error
-  return { clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, timeZone: settings.data.time_zone as string, quotedAt: Date.now() }
+  return { clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, timeZone: settings.data.time_zone as string, quotedAt: Date.now() }
 }
 
 export function Management({ db, org, administrator, online, report }: {
@@ -41,6 +46,16 @@ export function Management({ db, org, administrator, online, report }: {
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
   const [renewing, setRenewing] = useState<string | null>(null)
+  const [clock, setClock] = useState(() => Date.now())
+  useEffect(() => {
+    const tick = () => setClock(Date.now())
+    const id = window.setInterval(tick, 30_000)
+    window.addEventListener('focus', tick)
+    return () => { window.clearInterval(id); window.removeEventListener('focus', tick) }
+  }, [])
+  useEffect(() => {
+    if (data && online && clock > data.quotedAt) report(overview({ ...data, quotedAt: clock }, administrator))
+  }, [data, online, clock, report, administrator])
   const locked = useRef(false)
   const openedHash = useRef('')
 
@@ -122,7 +137,7 @@ export function Management({ db, org, administrator, online, report }: {
   const correction: FinancialOperation | undefined = administrator
     ? (request, details) => financialWrite('correct_financial_date', request, details)
     : undefined
-  const today = businessDate(data.timeZone, data.quotedAt)
+  const today = doualaDateTime(Math.max(clock, data.quotedAt)).slice(0, 10)
   const stamp = new Date(data.quotedAt).toISOString()
 
   return <div className="business-area" id="donnees-metier">
@@ -137,8 +152,8 @@ export function Management({ db, org, administrator, online, report }: {
       if (problem) throw problem
     })} archive={customer => mutate(() =>
       saveRow(db, org, 'clients', { archived_at: customer.archived_at ? null : new Date().toISOString() }, customer))} />
-    <Subscriptions {...data} onRenew={setRenewing} today={today} busy={busy} saveClient={saveClient} save={values => mutate(async () => {
-      const { error: problem } = await db.rpc('save_subscription', { target_org: org, ...values })
+    <Subscriptions {...data} now={Math.max(clock, data.quotedAt)} onRenew={setRenewing} today={today} busy={busy} saveClient={saveClient} save={values => mutate(async () => {
+      const { error: problem } = await db.rpc('save_subscription_at', { target_org: org, ...values })
       if (problem) throw problem
     })} />
     <div className="business-actions"><a href="#paiements">Paiements</a><a href="#renouvellements">Renouvellements</a>
@@ -170,6 +185,14 @@ export function Management({ db, org, administrator, online, report }: {
         const { error: problem } = await db.from('settings').update({ time_zone: timeZone }).eq('organization_id', org)
         if (problem) throw problem
       })} />}
+    <div className="business-actions"><a href="#whatsapp">WhatsApp</a><a href="#calendrier">Calendrier</a>
+      {administrator && <a href="#statistiques">Statistiques</a>}</div>
+    <Messages data={data} templates={data.templates} contacts={data.contacts} administrator={administrator} busy={busy}
+      update={(template, body) => mutate(() => saveRow(db, org, 'message_templates', { body }, template))}
+      contact={(subscription, kind) => mutate(() => saveRow(db, org, 'contact_logs', { subscription_id: subscription, kind }))} />
+    <Calendar data={data} />
+    {administrator && <Statistics data={data} payments={data.payments} expenses={data.expenses} />}
+    {administrator && <Administration db={db} org={org} {...data} refreshed={() => setReload(value => value + 1)} />}
     <Catalog {...data} administrator={administrator} busy={busy}
       save={(table, values, entry) => mutate(() => saveRow(db, org, table, values, entry))} />
   </div>
