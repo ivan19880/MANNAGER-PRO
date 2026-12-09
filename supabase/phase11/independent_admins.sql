@@ -30,6 +30,7 @@ create table private.independent_admins (
   created_at timestamptz not null default now(),
   expires_at timestamptz not null default (now()+interval '1 hour'),
   accepted_at timestamptz,
+  session_not_before timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   check ((status in ('active','suspended','archived'))=(organization_id is not null)),
   check (organization_id is null or auth_user_id is not null)
@@ -64,7 +65,7 @@ begin
   return coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'reference',private.format_reference('ADM',a.serial+1),
     'name',a.display_name,'email',a.email,'phone',a.phone,'status',
       case when a.status='pending' and a.expires_at<=now() then 'expired' else a.status end,
-    'created_at',a.created_at,'expires_at',a.expires_at,'accepted_at',a.accepted_at,'last_sign_in_at',u.last_sign_in_at)
+    'created_at',a.created_at,'expires_at',a.expires_at,'accepted_at',a.accepted_at,'last_sign_in_at',u.last_sign_in_at,'can_reissue',a.auth_user_id is not null and a.organization_id is null)
     order by a.serial desc) from private.independent_admins a left join auth.users u on u.id=a.auth_user_id),'[]'::jsonb);
 end $$;
 create function public.platform_admin_list() returns jsonb language sql stable security invoker set search_path='' as $$
@@ -122,7 +123,7 @@ language sql stable security definer set search_path='' as $$
   select exists(select 1 from private.independent_admins a join auth.users u on u.id=a.auth_user_id
     where a.auth_user_id=auth.uid() and a.status='pending' and a.expires_at>now()
       and lower(u.email)=a.email and u.email_confirmed_at is not null
-      and exists(select 1 from auth.sessions s where s.id=(auth.jwt()->>'session_id')::uuid and s.user_id=u.id))
+      and exists(select 1 from auth.sessions s where s.id=(auth.jwt()->>'session_id')::uuid and s.user_id=u.id and s.created_at>=a.session_not_before))
 $$;
 create function public.my_pending_invitation() returns boolean language sql stable security invoker set search_path='' as $$
   select private.my_pending_invitation()
@@ -140,7 +141,7 @@ begin
   end if;
   if not private.my_pending_invitation() then raise exception 'Invitation invalide ou expirée' using errcode='42501'; end if;
   select * into a from private.independent_admins where auth_user_id=auth.uid() for update;
-  if not found or a.status<>'pending' or a.expires_at<=now() or a.organization_id is not null
+  if not found or not private.my_pending_invitation() or a.status<>'pending' or a.expires_at<=now() or a.organization_id is not null
     or exists(select 1 from public.memberships m where m.user_id=auth.uid()) then
     raise exception 'Invitation déjà traitée' using errcode='22023';
   end if;
@@ -198,7 +199,7 @@ begin
       end loop;
     end if;
   end if;
-  update private.independent_admins set status=requested,updated_at=now() where id=a.id;
+  update private.independent_admins set status=requested,updated_at=now(),session_not_before=clock_timestamp() where id=a.id;
   insert into private.platform_admin_events(invitation_id,actor,action) values(a.id,auth.uid(),requested);
 end $$;
 create function public.set_independent_admin_status(invitation uuid,requested text) returns void
@@ -243,9 +244,14 @@ returns public.member_role language sql stable security definer set search_path=
     and exists(select 1 from auth.sessions s where s.id=(select (auth.jwt()->>'session_id')::uuid) and s.user_id=m.user_id)
     and (
       (select auth.jwt()->>'aal')='aal2'
-      or (not exists(select 1 from auth.mfa_factors f where f.user_id=m.user_id and f.status='verified')
-        and not exists(select 1 from private.independent_admins a where a.auth_user_id=m.user_id and a.organization_id=m.organization_id))
+      or not exists(select 1 from auth.mfa_factors f where f.user_id=m.user_id and f.status='verified')
     )
+    and not exists(select 1 from private.independent_admins a
+      where a.auth_user_id=m.user_id and a.organization_id=m.organization_id
+        and (a.status<>'active' or (select auth.jwt()->>'aal') is distinct from 'aal2'
+          or not exists(select 1 from auth.mfa_factors f where f.user_id=m.user_id and f.status='verified')
+          or not exists(select 1 from auth.sessions s where s.id=(auth.jwt()->>'session_id')::uuid
+            and s.user_id=m.user_id and s.created_at>=a.session_not_before)))
 $$;
 
 -- Resend only to a user previously bound by our Auth admin service; never claim an unrelated account.
@@ -264,9 +270,9 @@ begin
   if (select count(*) from private.platform_admin_events where action in ('created','reissued') and created_at>now()-interval '1 hour')>=10 then
     raise exception 'Trop d’invitations récentes' using errcode='22023';
   end if;
-  update private.independent_admins set status='pending',expires_at=now()+interval '1 hour',updated_at=now() where id=invitation;
+  update private.independent_admins set status='pending',expires_at=now()+interval '1 hour',session_not_before=clock_timestamp(),updated_at=now() where id=invitation;
   insert into private.platform_admin_events(invitation_id,actor,action) values(a.id,auth.uid(),'reissued');
-  return jsonb_build_object('email',a.email,'account',a.auth_user_id);
+  return jsonb_build_object('email',a.email,'account',a.auth_user_id,'confirmed',exists(select 1 from auth.users u where u.id=a.auth_user_id and u.email_confirmed_at is not null));
 end $$;
 create function public.reopen_admin_invitation(invitation uuid) returns jsonb
 language sql security invoker set search_path='' as $$ select private.reopen_admin_invitation(invitation) $$;
