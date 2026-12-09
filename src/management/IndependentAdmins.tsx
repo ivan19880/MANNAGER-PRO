@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { UserPlus, ShieldCheck } from 'lucide-react'
 import { message } from './data'
 
-type Administrator = { id: string; reference: string; name: string; email: string; phone: string | null; status: string; created_at: string; expires_at: string; accepted_at: string | null; last_sign_in_at: string | null }
+type Administrator = { id: string; reference: string; name: string; email: string; phone: string | null; status: string; created_at: string; expires_at: string; accepted_at: string | null; last_sign_in_at: string | null; can_reissue: boolean }
 const statuses: Record<string,string> = { pending: 'Invitation en attente', expired: 'Invitation expirée', active: 'Actif', suspended: 'Suspendu', revoked: 'Invitation révoquée', archived: 'Archivé' }
 const date = (value: string | null) => value ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Africa/Douala' }).format(new Date(value)) : '—'
 
@@ -35,6 +35,17 @@ export function IndependentAdmins({ db }: { db: SupabaseClient }) {
       if (typeof data?.link !== 'string' || !data.link.startsWith(window.location.origin + '/#invitation=')) throw new Error('Lien non disponible.')
       setLink(data.link); form.reset(); setOpen(false); setNotice('Invitation créée. Transmettez le lien en privé.')
     } catch { setNotice('Invitation non créée ou non finalisée. Vérifiez la liste avant de réessayer.') }
+    finally { setBusy(false); await reload() }
+  }
+
+  async function reissue(id: string) {
+    setBusy(true); setNotice(''); setLink('')
+    try {
+      const { data, error } = await db.functions.invoke('invite-independent-admin', { body: { invitation: id } })
+      if (error) throw error
+      if (typeof data?.link !== 'string' || !data.link.startsWith(window.location.origin + '/#invitation=')) throw new Error('Lien non disponible.')
+      setLink(data.link); setNotice('Nouveau lien créé. Transmettez-le en privé.')
+    } catch { setNotice('Impossible de renouveler cette invitation.') }
     finally { setBusy(false); await reload() }
   }
 
@@ -80,6 +91,7 @@ export function IndependentAdmins({ db }: { db: SupabaseClient }) {
       <small>Création : {date(a.created_at)} · Dernière connexion : {date(a.last_sign_in_at)}</small>
       {a.status==='pending' && <small>Expiration : {date(a.expires_at)}</small>}
       <div className="business-actions">
+        {a.can_reissue && ['pending','expired','revoked'].includes(a.status) && <button type="button" disabled={busy} onClick={() => void reissue(a.id)}>Nouveau lien</button>}
         {(['pending','expired'].includes(a.status)) && <button type="button" disabled={busy} onClick={() => setConfirm({id:a.id,status:'revoked',name:a.name})}>Révoquer</button>}
         {a.status==='active' && <button type="button" disabled={busy} onClick={() => setConfirm({id:a.id,status:'suspended',name:a.name})}>Suspendre</button>}
         {(['suspended','archived'].includes(a.status)) && <button type="button" disabled={busy} onClick={() => setConfirm({id:a.id,status:'active',name:a.name})}>Réactiver</button>}
