@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { ShieldCheck } from 'lucide-react'
-import { App } from '../App'
+import { App, AppHeader } from '../App'
+import { UpdatePrompt } from '../push/UpdatePrompt'
 import { browserSubscription } from '../push/PushSettings'
 import { unsubscribeCurrentBrowser } from '../push/pwa'
 const Management = lazy(() => import('../management/Management').then(module => ({ default: module.Management })))
@@ -13,14 +14,19 @@ type Role = 'super_admin' | 'manager'
 
 function AuthPanel({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <main className="auth-page">
-      <section className="panel auth-panel">
-        <img src="/streaming-by-ivanovich.png" width="660" height="220" alt="Streaming by Ivanovich" />
-        <div className="metric-icon blue"><ShieldCheck size={20} aria-hidden="true" /></div>
-        <h1>{title}</h1>
-        {children}
-      </section>
-    </main>
+    <div className="workspace auth-workspace">
+      <AppHeader online={navigator.onLine} session="login" />
+      <div className="content-scroll">
+        <UpdatePrompt />
+        <main className="auth-page">
+          <section className="panel auth-panel">
+            <div className="metric-icon blue"><ShieldCheck size={20} aria-hidden="true" /></div>
+            <h1>{title}</h1>
+            {children}
+          </section>
+        </main>
+      </div>
+    </div>
   )
 }
 

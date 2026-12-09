@@ -2,6 +2,7 @@ import { useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import type { Overview } from './management/overview'
 import { money } from './management/data'
+import { UpdatePrompt } from './push/UpdatePrompt'
 import { Activity, ArrowUpRight, Bell, CalendarDays, ChartNoAxesCombined, CircleHelp, Clock, CreditCard, Database, LayoutDashboard, Layers, ListFilter, Settings, ShieldCheck, Users, Wallet, WifiOff } from 'lucide-react'
 
 const navigation = [
@@ -36,6 +37,23 @@ const managementNavigation = [
   navigation[3]!,
 ]
 
+export function AppHeader({ online, session, notifications }: { online: boolean; session: 'active' | 'setup' | 'login'; notifications?: number }) {
+  const active = online && session === 'active'
+  const logo = <img src="/streaming-by-ivanovich.png" width="660" height="220" alt="Streaming by Ivanovich" />
+  return <header className="topbar">
+    {session === 'login' ? <span className="header-brand">{logo}</span>
+      : <a href="#tableau-de-bord" className="header-brand" aria-label="Streaming by Ivanovich, accueil">{logo}</a>}
+    <span className="topbar-name">Ivanovich Subscription Manager</span>
+    {notifications !== undefined ? <a className="notification-link" href="#notifications" aria-label={`Notifications, ${notifications} non lues`}>
+      <Bell size={18} aria-hidden="true" />{notifications > 0 && <span aria-hidden="true">{notifications}</span>}
+    </a> : <span className="notification-link notification-inactive" aria-hidden="true"><Bell size={18} /></span>}
+    <span className={active ? 'connection connection-active' : 'connection'} role="status">
+      {online ? <span className="status-dot" aria-hidden="true" /> : <WifiOff size={15} aria-hidden="true" />}
+      {online ? active ? 'Session active' : session === 'login' ? 'Connexion requise' : 'Configuration requise' : 'Hors ligne'}
+    </span>
+  </header>
+}
+
 export function App({ account, management }: { account?: ReactNode; management?: (online: boolean, report: (value: Overview | undefined) => void) => ReactNode }) {
   const online = useSyncExternalStore(subscribeToNetwork, () => navigator.onLine)
   const [summary, report] = useState<Overview>()
@@ -55,22 +73,12 @@ export function App({ account, management }: { account?: ReactNode; management?:
             <a key={href} href={href}><Icon size={19} aria-hidden="true" /><span>{label}</span></a>
           ))}
         </nav>
-        <div className="sidebar-footer"><ShieldCheck size={19} aria-hidden="true" /><div>{account ? 'Espace privé' : 'Environnement local'}<small>V2.0 · Phase 7</small></div></div>
+        <div className="sidebar-footer"><ShieldCheck size={19} aria-hidden="true" /><div>{account ? 'Espace privé' : 'Environnement local'}<small>V2.0</small></div></div>
       </aside>
       <div className="workspace">
-        <header className="topbar">
-          <a href="#tableau-de-bord" className="mobile-brand" aria-label="Streaming by Ivanovich, accueil">
-            <img src="/streaming-by-ivanovich.png" width="660" height="220" alt="" />
-          </a>
-          <span className="topbar-name">Ivanovich Subscription Manager</span>
-          {management && <a className="notification-link" href="#notifications" aria-label={`Notifications, ${current?.unread ?? 0} non lues`}>
-            <Bell size={18} aria-hidden="true" />{Boolean(current?.unread) && <span aria-hidden="true">{current?.unread}</span>}
-          </a>}
-          <span className="connection" role="status">
-            {online ? <span className="status-dot" /> : <WifiOff size={15} aria-hidden="true" />}
-            {online ? account ? 'Session active' : 'Configuration requise' : 'Hors ligne'}
-          </span>
-        </header>
+        <AppHeader online={online} session={account ? 'active' : 'setup'} notifications={management ? current?.unread ?? 0 : undefined} />
+        <div className="content-scroll">
+        <UpdatePrompt />
         <main id="tableau-de-bord" tabIndex={-1}>
           <div className="page-heading">
             <div>
@@ -131,6 +139,7 @@ export function App({ account, management }: { account?: ReactNode; management?:
             <a href="https://github.com/ivan19880/ivanovich-subscription-manager#readme" target="_blank" rel="noreferrer">Documentation <ArrowUpRight size={16} aria-hidden="true" /></a>
           </section>
         </main>
+        </div>
       </div>
     </>
   )
