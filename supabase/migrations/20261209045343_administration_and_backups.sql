@@ -5,6 +5,7 @@ create table public.audit_logs (
   entity text not null,
   reference text not null,
   action text not null,
+  changed_fields text[] not null default '{}',
   created_at timestamptz not null default now()
 );
 create index audit_logs_history on public.audit_logs(organization_id,created_at desc);
@@ -19,8 +20,16 @@ language plpgsql security definer set search_path = '' as $$
 declare
   record_data jsonb;
   event_action text := lower(tg_op);
+  changed text[];
 begin
   record_data := case when tg_op = 'DELETE' then to_jsonb(old) else to_jsonb(new) end;
+  if tg_op = 'UPDATE' and tg_table_name = 'subscriptions' then
+    if new.archived_at is distinct from old.archived_at then
+      event_action := case when new.archived_at is null then 'unarchived' else 'archived' end;
+    elsif new.administrative_status is distinct from old.administrative_status then
+      event_action := new.administrative_status::text;
+    end if;
+  end if;
   if tg_op = 'UPDATE' and tg_table_name = 'clients' then
     if new.deleted_at is distinct from old.deleted_at then
       event_action := case when new.deleted_at is null then 'restored' else 'trashed' end;
@@ -28,9 +37,14 @@ begin
       event_action := case when new.archived_at is null then 'unarchived' else 'archived' end;
     end if;
   end if;
-  insert into public.audit_logs(organization_id,actor,entity,reference,action)
+  if tg_op = 'UPDATE' then
+    select array_agg(key order by key) into changed from jsonb_each(record_data)
+    where key not in ('created_at','updated_at') and value is distinct from (to_jsonb(old)->key);
+    if changed is null then return null; end if;
+  end if;
+  insert into public.audit_logs(organization_id,actor,entity,reference,action,changed_fields)
   values((record_data->>'organization_id')::uuid, auth.uid(),tg_table_name,
-    coalesce(record_data->>'reference',record_data->>'id',record_data->>'user_id',record_data->>'organization_id'),event_action);
+    coalesce(record_data->>'reference',record_data->>'id',record_data->>'user_id',record_data->>'organization_id'),event_action,coalesce(changed,'{}'));
   return null;
 end
 $$;
@@ -40,7 +54,8 @@ do $$
 declare entity text;
 begin
   foreach entity in array array['clients','subscriptions','subscription_periods','payments','renewals','expenses',
-    'services','service_groups','service_plans','promotions','settings','memberships','message_templates','reminder_rules']
+    'services','service_groups','service_plans','service_reference_prices','promotions','settings','memberships',
+    'message_templates','contact_logs','reminder_rules','reminder_overrides']
   loop
     execute format('create trigger audit_business after insert or update or delete on public.%I
       for each row execute function private.audit_business_event()',entity);
@@ -119,3 +134,13 @@ end
 $$;
 revoke all on function public.import_client_backup(uuid,jsonb,boolean) from public, anon;
 grant execute on function public.import_client_backup(uuid,jsonb,boolean) to authenticated;
+
+create function public.search_audit_log(org uuid, entity_filter text, term text, row_offset integer)
+returns setof public.audit_logs language sql stable security invoker set search_path = '' as $$
+  select a.* from public.audit_logs a where a.organization_id = org
+    and (coalesce(entity_filter,'') = '' or a.entity = entity_filter)
+    and strpos(lower(concat_ws(' ',a.entity,a.action,a.reference,a.actor,a.created_at,array_to_string(a.changed_fields,' '))),lower(left(coalesce(term,''),200))) > 0
+  order by a.created_at desc, a.id desc limit 51 offset greatest(row_offset,0)
+$$;
+revoke all on function public.search_audit_log(uuid,text,text,integer) from public,anon;
+grant execute on function public.search_audit_log(uuid,text,text,integer) to authenticated;

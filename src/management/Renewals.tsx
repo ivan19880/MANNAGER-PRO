@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { addDuration, renewalBase } from '../domain/subscription-dates'
+import { doualaDateTime, durationEnd, fromDoualaDateTime } from '../domain/exact-times'
 import type { DurationUnit } from '../domain/subscription-dates'
 import { money, unitLabels } from './data'
 import type { Client, Group, Period, Plan, Promotion, Service, Subscription } from './data'
@@ -49,7 +49,7 @@ export function Renewals({ renewals, selected, onSelect, write, correction, ...d
       {history.filter(row => !filter || row.unpaid).map(({ item, subscription, current, prior, amount, client, group, unpaid }) =>
         <details key={item.id}>
           <summary><strong>{client?.full_name ?? subscription?.reference} · {group?.name}</strong><span>{unpaid ? 'Solde en attente' : 'Soldé'} · {doualaInput(item.renewed_at).replace('T', ' ')}</span></summary>
-          <div className="business-detail"><p>{subscription?.reference} · Ancienne expiration {prior?.expiration_date} · Nouvelle expiration {current?.expiration_date}</p>
+          <div className="business-detail"><p>{subscription?.reference} · Ancienne expiration {prior && doualaDateTime(prior.expires_at).replace('T', ' ')} · Nouvelle expiration {current && doualaDateTime(current.expires_at).replace('T', ' ')}</p>
             <p>Encaissé : {money(amount)} · Tarif : {current ? money(current.final_price_xaf) : '—'}</p>
             {correction && <div className="business-actions"><button type="button" onClick={() => setCorrecting(item.id)}>Modifier la date</button></div>}
             {correction && correcting === item.id && <CorrectFinancialDate kind="renewal" id={item.id}
@@ -71,14 +71,14 @@ function RenewalForm({ subscription, prior, clients, groups, services, plans, pr
   const [plan, setPlan] = useState(starting?.id ?? '')
   const [quantity, setQuantity] = useState(starting?.duration_quantity ?? prior.duration_quantity)
   const [unit, setUnit] = useState(starting?.duration_unit ?? prior.duration_unit)
-  const [reactivation, setReactivation] = useState(today)
+  const [reactivation, setReactivation] = useState(doualaInput(stamp) || today + 'T00:00')
   const [paymentStatus, setPaymentStatus] = useState<'none' | 'paid' | 'pending' | 'partially_paid'>('none')
   const selected = choices.find(item => item.id === plan)
   const quote = selected ? Math.min(selected.price_xaf, ...promotions.filter(item => item.plan_id === selected.id && item.enabled
     && Date.parse(item.starts_at) <= Date.parse(stamp) && Date.parse(item.ends_at) > Date.parse(stamp)).map(item => item.price_xaf)) : undefined
   let computed = ''
   if (reactivation && quantity > 0 && quantity <= 36500) {
-    try { computed = addDuration(renewalBase(prior.expiration_date, reactivation), quantity, unit) } catch { /* Vérification autoritative côté base. */ }
+    try { computed = durationEnd([doualaDateTime(prior.expires_at), reactivation].sort().at(-1)!, quantity, unit) } catch { /* Vérification autoritative côté base. */ }
   }
   const save = useFinancialRequest(write)
 
@@ -87,8 +87,8 @@ function RenewalForm({ subscription, prior, clients, groups, services, plans, pr
     const fields = new FormData(event.currentTarget)
     const ok = await save({
       subscription_id: subscription.id, previous_period_id: prior.id, previous_updated_at: prior.updated_at,
-      plan_id: plan, duration_quantity: quantity, duration_unit: unit, reactivation_date: reactivation,
-      custom_expiration: fields.get('custom_expiration') || null, renewed_at: doualaTimestamp(String(fields.get('renewed_at'))),
+      plan_id: plan, duration_quantity: quantity, duration_unit: unit, reactivation_date: reactivation.slice(0, 10), reactivation_at: fromDoualaDateTime(reactivation),
+      expiration_at: fields.get('custom_expiration') ? fromDoualaDateTime(String(fields.get('custom_expiration'))) : null, renewed_at: doualaTimestamp(String(fields.get('renewed_at'))),
       quoted_price: quote ?? null, cost_xaf: administrator ? Number(fields.get('cost')) : null,
       payment: paymentStatus === 'none' ? null : paymentValues(fields, paymentStatus),
     })
@@ -97,7 +97,7 @@ function RenewalForm({ subscription, prior, clients, groups, services, plans, pr
 
   return <form className="business-form" onSubmit={submit}>
     <p>{subscription.reference} · {clients.find(item => item.id === subscription.client_id)?.full_name} · {service?.name} · {group?.name}</p>
-    <p>Ancienne expiration : {prior.expiration_date}</p>
+    <p>Ancienne expiration : {doualaDateTime(prior.expires_at).replace('T', ' ')}</p>
     <label>Nouvelle formule<select name="renewal_plan" required value={plan} onChange={event => {
       const option = choices.find(entry => entry.id === event.target.value)
       setPlan(event.target.value)
@@ -108,9 +108,9 @@ function RenewalForm({ subscription, prior, clients, groups, services, plans, pr
     <label>Unité<select value={unit} onChange={event => setUnit(event.target.value as DurationUnit)}>
       {Object.entries(unitLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
     </select></label>
-    <label>Date de réactivation<input type="date" required min="1900-01-01" max="9999-12-31" value={reactivation} onChange={event => setReactivation(event.target.value)} /></label>
+    <label>Réactivation (date et heure, Douala)<input type="datetime-local" required min="1900-01-01T00:00" max="9999-12-31T23:59" value={reactivation} onChange={event => setReactivation(event.target.value)} /></label>
     <label>Date et heure du renouvellement (Douala)<input name="renewed_at" type="datetime-local" defaultValue={doualaInput(stamp)} required /></label>
-    <label>Expiration personnalisée<input name="custom_expiration" type="date" max="9999-12-31" /></label>
+    <label>Expiration personnalisée (Douala)<input name="custom_expiration" type="datetime-local" max="9999-12-31T23:59" /></label>
     <p>Expiration calculée : {computed || '—'} · Nouveau tarif : {quote === undefined ? '—' : money(quote)}</p>
     {administrator && <label>Coût de revient (FCFA)<input name="cost" type="number" step={1} min={0} max={999999999999} /></label>}
     <label>Paiement du renouvellement<select name="renewal_payment_status" value={paymentStatus} onChange={event => setPaymentStatus(event.target.value as typeof paymentStatus)}>

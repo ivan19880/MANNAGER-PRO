@@ -1,5 +1,5 @@
 export type DurationUnit = 'day' | 'week' | 'month' | 'year'
-export type SubscriptionStatus = 'active' | 'expiring-soon' | 'urgent' | 'due-today' | 'expired' | 'suspended' | 'cancelled'
+export type SubscriptionStatus = 'scheduled' | 'active' | 'expiring-soon' | 'urgent' | 'due-today' | 'expired' | 'suspended' | 'cancelled'
 
 const dayInMilliseconds = 86_400_000
 

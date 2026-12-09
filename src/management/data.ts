@@ -7,7 +7,7 @@ export type Group = { id: string; service_id: string; slug: string; name: string
 export type Plan = { id: string; group_id: string; name: string; duration_quantity: number; duration_unit: DurationUnit; price_xaf: number; available: boolean; updated_at: string }
 export type Promotion = { id: string; group_id: string; plan_id: string; price_xaf: number; starts_at: string; ends_at: string; enabled: boolean; updated_at: string }
 export type Subscription = { id: string; client_id: string; group_id: string; reference: string; archived_at: string | null; administrative_status: 'open' | 'suspended' | 'cancelled'; notes: string | null; updated_at: string }
-export type Period = { id: string; updated_at: string; subscription_id: string; plan_id: string | null; duration_quantity: number; duration_unit: DurationUnit; activation_date: string; expiration_date: string; normal_price_xaf: number; discount_xaf: number; final_price_xaf: number }
+export type Period = { id: string; updated_at: string; subscription_id: string; plan_id: string | null; duration_quantity: number; duration_unit: DurationUnit; activation_date: string; expiration_date: string; activation_at: string; expires_at: string; normal_price_xaf: number; discount_xaf: number; final_price_xaf: number }
 export type ReferencePrice = { service_id: string; duration_quantity: number; duration_unit: DurationUnit; price_xaf: number }
 
 export async function rows<T>(db: SupabaseClient, table: string, org: string, order = 'id'): Promise<T[]> {

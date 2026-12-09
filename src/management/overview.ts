@@ -1,3 +1,4 @@
+import { doualaDateTime } from '../domain/exact-times'
 import { businessDate } from './data'
 import type { Client, Group, Period, Subscription } from './data'
 import { addDuration } from '../domain/subscription-dates'
@@ -13,11 +14,11 @@ export type Overview = {
 }
 
 export function overview(input: {
-  clients: Client[]; groups: Group[]; subscriptions: Subscription[]; periods: Period[]; payments: Payment[];
+  clients: Client[]; groups: Group[]; subscriptions: Subscription[]; periods: Period[]; allPeriods: Period[]; payments: Payment[];
   renewals: Renewal[]; expenses: Expense[]; notices: Notice[]; receipts: Receipt[]; timeZone: string; quotedAt: number
 }, administrator: boolean): Overview {
   const { timeZone, quotedAt } = input
-  const today = businessDate(timeZone, quotedAt)
+  const today = doualaDateTime(quotedAt).slice(0, 10)
   const withinTwo = addDuration(today, 2, 'day')
   const withinWeek = addDuration(today, 7, 'day')
   const current = new Map(input.periods.map(period => [period.subscription_id, period]))
@@ -26,14 +27,19 @@ export function overview(input: {
   const live = input.subscriptions.flatMap(subscription => {
     const period = current.get(subscription.id)
     if (!period || subscription.archived_at || subscription.administrative_status !== 'open') return []
-    return [{ date: period.expiration_date, subscription }]
+    const active = input.allPeriods.find(item => item.subscription_id === subscription.id &&
+      Date.parse(item.activation_at) <= quotedAt && Date.parse(item.expires_at) > quotedAt)
+    const effective = active && Date.parse(period.activation_at) > quotedAt ? active : period
+    return [{ date: doualaDateTime(period.expires_at).slice(0, 10), subscription,
+      active: Date.parse(effective.activation_at) <= quotedAt && Date.parse(effective.expires_at) > quotedAt,
+      expired: Date.parse(period.expires_at) <= quotedAt }]
   })
-  const pending = live.filter(item => item.date >= today)
+  const pending = live.filter(item => !item.expired)
   const upcoming = pending.filter(item => item.date <= withinWeek).sort((a, b) => a.date.localeCompare(b.date))
   const readIds = new Set(input.receipts.filter(item => item.read_at).map(item => item.notification_id))
   const result: Overview = {
-    timeZone, clients: input.clients.filter(item => !item.deleted_at).length, active: pending.length,
-    expired: live.length - pending.length, dueToday: upcoming.filter(item => item.date === today).length,
+    timeZone, clients: input.clients.filter(item => !item.deleted_at).length, active: live.filter(item => item.active).length,
+    expired: live.filter(item => item.expired).length, dueToday: upcoming.filter(item => item.date === today).length,
     dueTwo: upcoming.filter(item => item.date > today && item.date <= withinTwo).length,
     dueSeven: upcoming.filter(item => item.date > today).length, renewals: input.renewals.length,
     unread: input.notices.filter(item => !readIds.has(item.id)).length,
@@ -45,14 +51,15 @@ export function overview(input: {
   }
   if (!administrator) return result
   const finance = { day: 0n, month: 0n, year: 0n, expenses: 0n, profit: 0n }
-  const thisMonth = today.slice(0, 7)
-  const thisYear = today.slice(0, 4)
+  const financialToday = businessDate(timeZone, quotedAt)
+  const thisMonth = financialToday.slice(0, 7)
+  const thisYear = financialToday.slice(0, 4)
   for (const payment of input.payments) {
     const timestamp = Date.parse(payment.occurred_at)
     if (timestamp > quotedAt) continue
     const date = businessDate(timeZone, timestamp)
     const amount = netAmount(payment)
-    if (date === today) finance.day += amount
+    if (date === financialToday) finance.day += amount
     if (date.startsWith(thisMonth)) finance.month += amount
     if (date.startsWith(thisYear)) finance.year += amount
   }

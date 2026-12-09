@@ -9,7 +9,7 @@ import { doualaInput, doualaTimestamp } from './finance'
 export type Rule = { id: string; days_before: number; local_time: string; enabled: boolean; updated_at: string }
 export type Reminder = { id: string; subscription_id: string; period_id: string; rule_id: string; expiration_date: string;
   scheduled_at: string; published_at: string | null; cancelled_at: string | null }
-export type Notice = { id: string; subscription_id: string; expiration_date: string; scheduled_at: string | null; created_at: string; days_before: number | null; kind: 'reminder' | 'payment' | 'refund' | 'renewal' }
+export type Notice = { id: string; subscription_id: string; expiration_date: string; deadline_at: string | null; scheduled_at: string | null; created_at: string; days_before: number | null; kind: 'reminder' | 'payment' | 'refund' | 'renewal' }
 export type Receipt = { notification_id: string; read_at: string | null; archived_at: string | null }
 export type ReminderOverride = { subscription_id: string; period_id: string; rule_id: string; scheduled_at: string }
 type RuleValues = Pick<Rule, 'days_before' | 'local_time' | 'enabled'>
@@ -18,9 +18,9 @@ function localInstant(value: string, timeZone: string) {
   return new Intl.DateTimeFormat('fr-CM', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(value))
 }
 
-function messageUrl(client: Client | undefined, service: string, expiry: string, today: string, templates: Template[], period?: Period) {
+function messageUrl(client: Client | undefined, service: string, expiry: string, expired: boolean, templates: Template[], period?: Period) {
   if (!client || client.deleted_at) return
-  const template = templates.find(item => item.kind === (expiry < today ? 'expired' : 'reminder'))
+  const template = templates.find(item => item.kind === (expired ? 'expired' : 'reminder'))
   if (!template) return
   return whatsappUrl(client.whatsapp_normalized ?? client.phone_normalized, fillTemplate(template.body, {
     customer: client.full_name, service, expiration: expiry,
@@ -40,11 +40,12 @@ export function Reminders({ notices, receipts, reminders, subscriptions, clients
   const groupById = new Map(groups.map(group => [group.id, group.name]))
   const ruleById = new Map(rules.map(rule => [rule.id, rule.days_before]))
   const today = businessDate(timeZone, now)
+  const expired = (notice: Notice) => notice.deadline_at ? Date.parse(notice.deadline_at) <= now : notice.expiration_date < today
   const visible = notices.filter(notice => {
     const receipt = receiptById.get(notice.id)
     if (view === 'archive') return !!receipt?.archived_at
     if (receipt?.archived_at) return false
-    if (view === 'expired') return notice.kind === 'reminder' && notice.expiration_date < today
+    if (view === 'expired') return notice.kind === 'reminder' && expired(notice)
     if (view === 'payments') return notice.kind === 'payment' || notice.kind === 'refund'
     if (view === 'renewals') return notice.kind === 'renewal'
     return view === 'all' || (view === 'read' ? !!receipt?.read_at : !receipt?.read_at)
@@ -66,14 +67,15 @@ export function Reminders({ notices, receipts, reminders, subscriptions, clients
         const client = clientById.get(subscription?.client_id ?? '')
         const group = groupById.get(subscription?.group_id ?? '') ?? 'Abonnement'
         const receipt = receiptById.get(notice.id)
-        const whatsApp = notice.kind === 'reminder' ? messageUrl(client, group, notice.expiration_date, today, templates, periods.find(item => item.subscription_id === notice.subscription_id)) : undefined
+        const expiry = notice.deadline_at ? localInstant(notice.deadline_at, 'Africa/Douala') : notice.expiration_date
+        const whatsApp = notice.kind === 'reminder' ? messageUrl(client, group, expiry, expired(notice), templates, periods.find(item => item.subscription_id === notice.subscription_id)) : undefined
         const title = notice.kind === 'reminder' ? (notice.days_before === 0 ? 'Échéance' : `Rappel J-${notice.days_before}`)
           : { payment: 'Nouveau paiement', refund: 'Remboursement', renewal: 'Renouvellement' }[notice.kind]
         return <details key={notice.id}>
           <summary><strong>{title} · {group}</strong>
             <span>{receipt?.read_at ? 'Lue' : 'Non lue'} · {localInstant(notice.created_at, timeZone)}</span></summary>
           <div className="business-detail">
-            <p>{client?.full_name ?? subscription?.reference} · Expiration le {notice.expiration_date}</p>
+            <p>{client?.full_name ?? subscription?.reference} · Expiration le {expiry}</p>
             {notice.scheduled_at && <p>Prévue le {localInstant(notice.scheduled_at, timeZone)}</p>}
             <div className="business-actions">
               {subscription && <a href={`#abonnement-${subscription.reference}`}>Ouvrir l’abonnement</a>}
@@ -143,6 +145,7 @@ export function ReminderSettings({ rules, overrides, periods, subscriptions, tim
       <button type="button" onClick={() => setEditing(rule.id)}>Modifier</button>
     </li>)}</ul>
     {editing && <form key={editing} className="business-form" onSubmit={ruleSubmit}>
+      <p>J-0 suit l’heure d’expiration. Une exception par abonnement peut la remplacer.</p>
       <label>Jours avant expiration<input name="days" type="number" min={0} max={3660} required defaultValue={editable?.days_before ?? 0} /></label>
       <label>Heure locale<input name="time" type="time" required defaultValue={editable?.local_time.slice(0, 5) ?? '09:00'} /></label>
       <label className="business-check"><input name="enabled" type="checkbox" defaultChecked={editable?.enabled ?? true} /> Règle activée</label>

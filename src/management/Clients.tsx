@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Client, Subscription, Period } from './data'
+import { doualaDateTime } from '../domain/exact-times'
 import { money } from './data'
 import { doualaInput, netAmount, paymentStatuses } from './finance'
 import type { Payment, Renewal } from './finance'
@@ -66,7 +67,7 @@ export function Clients({ clients, subscriptions, periods, payments, renewals, s
             {customer.notes && <p className="business-notes">{customer.notes}</p>}
             <ul>{related.map(subscription => {
               const period = periods.find(entry => entry.subscription_id === subscription.id)
-              return <li key={subscription.id}>{subscription.reference}{period && ` · jusqu’au ${period.expiration_date} · ${money(period.final_price_xaf)}`}</li>
+              return <li key={subscription.id}>{subscription.reference}{period && ` · jusqu’au ${doualaDateTime(period.expires_at).replace('T', ' à ')} · ${money(period.final_price_xaf)}`}</li>
             })}</ul>
             <p>Total encaissé : {money(total)} · {renewalsNumber} renouvellement(s)</p>
             {history.length > 0 && <details><summary>Historique des paiements</summary>

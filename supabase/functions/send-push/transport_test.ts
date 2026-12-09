@@ -58,3 +58,20 @@ Deno.test('Deno encrypts a private notification and signs VAPID for Apple Push',
   expect(notificationData(item).body.includes('2028-12-15'), false)
   expect((await sendPush(item, vapid, transport)).status, 201)
 })
+
+Deno.test('Rappel détaillé à Douala, urgence et confidentialité', () => {
+  const data = {
+    id: 'fixture', reference:'SUB-000021', customer_name:'Jean', service_name:'beIN SPORTS', plan_name:'Premium',
+    deadline_at:'2027-01-17T23:00:00Z', hide_details:false, test_id:null,
+  } as Delivery
+  const now=Date.parse('2027-01-15T23:00:00Z')
+  const detailed=notificationData(data,now)
+  expect(detailed.title,'Expiration imminente')
+  expect(detailed.body,'L’abonnement beIN SPORTS (Premium) de Jean expire dans 2 jours, le 18 janvier 2027 à 00h00.')
+  const morning = notificationData({...data,deadline_at:'2027-01-18T21:00:00Z'},Date.parse('2027-01-11T08:00:00Z'))
+  expect(morning.title,'Rappel de renouvellement')
+  expect(morning.body.includes('dans 7 jours'),true)
+  expect(notificationData(data,Date.parse(data.deadline_at!)).title,'Abonnement expiré')
+  expect(notificationData({...data,hide_details:true},now).body.includes('Jean'),false)
+  expect(detailed.route,'#abonnement-SUB-000021')
+})
