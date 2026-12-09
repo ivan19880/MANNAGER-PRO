@@ -76,6 +76,7 @@ language plpgsql security definer set search_path='' as $$
 declare key uuid; normalized text := lower(trim(address));
 begin
   if not private.is_platform_owner() then raise exception 'Accès réservé au propriétaire' using errcode='42501'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('independent-admin-invitations',0));
   if normalized is null or normalized !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'
      or length(normalized)>254 or name is null or length(trim(name)) not between 1 and 150 then
     raise exception 'Nom ou adresse e-mail invalide' using errcode='22023';
@@ -131,9 +132,12 @@ create function private.accept_admin_invitation() returns uuid
 language plpgsql security definer set search_path='' as $$
 declare a private.independent_admins%rowtype; org uuid;
 begin
+  if (auth.jwt()->>'aal') is distinct from 'aal2' or not exists(select 1 from auth.mfa_factors f where f.user_id=auth.uid() and f.status='verified') then
+    raise exception 'Double authentification requise' using errcode='42501';
+  end if;
   if not private.my_pending_invitation() then raise exception 'Invitation invalide ou expirée' using errcode='42501'; end if;
   select * into a from private.independent_admins where auth_user_id=auth.uid() for update;
-  if a.status<>'pending' or a.expires_at<=now() or a.organization_id is not null
+  if not found or a.status<>'pending' or a.expires_at<=now() or a.organization_id is not null
     or exists(select 1 from public.memberships m where m.user_id=auth.uid()) then
     raise exception 'Invitation déjà traitée' using errcode='22023';
   end if;
@@ -142,6 +146,17 @@ begin
   insert into public.profiles(user_id,display_name) values(auth.uid(),a.display_name) on conflict(user_id) do nothing;
   insert into public.memberships(organization_id,user_id,role) values(org,auth.uid(),'super_admin');
   insert into public.settings(organization_id) values(org);
+  -- Offer an independent catalogue, without copying anyone's authorizations or customer data.
+  insert into public.services(organization_id,slug,name,category) values
+    (org,'netflix','Netflix Premium','Streaming'),(org,'prime-video','Amazon Prime Video','Streaming'),
+    (org,'spotify','Spotify Premium','Musique'),(org,'apple-music','Apple Music','Musique'),
+    (org,'crunchyroll','Crunchyroll Mega Fan','Streaming'),(org,'canva','Canva Pro','Création');
+  insert into public.service_groups(organization_id,service_id,slug,name)
+    select org,s.id,g.slug,g.name from public.services s
+      cross join lateral (select 'standard'::text as slug,s.name as name where s.slug<>'netflix'
+        union all select 'partage','Netflix Partagé' where s.slug='netflix'
+        union all select 'prive','Netflix Privé' where s.slug='netflix') g
+    where s.organization_id=org;
   insert into public.reminder_rules(organization_id,days_before,local_time)
     values(org,7,'09:00'),(org,2,'09:00'),(org,0,'09:00');
   insert into public.message_templates(organization_id,kind,body) values
@@ -164,7 +179,7 @@ begin
   if not private.is_platform_owner() then raise exception 'Accès réservé au propriétaire' using errcode='42501'; end if;
   select * into a from private.independent_admins where id=invitation for update;
   if not found then raise exception 'Compte introuvable' using errcode='22023'; end if;
-  if not ((a.status='pending' and requested='revoked') or
+  if requested is null or not ((a.status='pending' and requested='revoked') or
      (a.status='active' and requested in ('suspended','archived')) or
      (a.status='suspended' and requested in ('active','archived')) or
      (a.status='archived' and requested='active')) then
@@ -203,3 +218,29 @@ grant execute on function private.is_platform_owner(),public.is_platform_owner()
 revoke all on function private.bind_admin_invitation(uuid,uuid),public.bind_admin_invitation(uuid,uuid) from public,anon,authenticated;
 grant usage on schema private to service_role;
 grant execute on function private.bind_admin_invitation(uuid,uuid),public.bind_admin_invitation(uuid,uuid) to service_role;
+
+-- A pending invitation is visible only to its own authenticated, confirmed account.
+create function private.my_independent_admin_state() returns text
+language sql stable security definer set search_path='' as $$
+  select case when a.status='pending' and not private.my_pending_invitation() then 'expired' else a.status end
+  from private.independent_admins a
+  where a.auth_user_id=auth.uid()
+    and exists(select 1 from auth.sessions s where s.id=(auth.jwt()->>'session_id')::uuid and s.user_id=auth.uid())
+$$;
+create function public.my_independent_admin_state() returns text
+language sql stable security invoker set search_path='' as $$ select private.my_independent_admin_state() $$;
+revoke all on function private.my_independent_admin_state(),public.my_independent_admin_state() from public,anon;
+grant execute on function private.my_independent_admin_state(),public.my_independent_admin_state() to authenticated;
+
+-- Existing accounts retain their existing security policy; invited admins always require AAL2.
+create or replace function private.member_role(target_organization uuid)
+returns public.member_role language sql stable security definer set search_path='' as $$
+  select m.role from public.memberships m
+  where m.organization_id=target_organization and m.user_id=(select auth.uid()) and m.active
+    and exists(select 1 from auth.sessions s where s.id=(select (auth.jwt()->>'session_id')::uuid) and s.user_id=m.user_id)
+    and (
+      (select auth.jwt()->>'aal')='aal2'
+      or (not exists(select 1 from auth.mfa_factors f where f.user_id=m.user_id and f.status='verified')
+        and not exists(select 1 from private.independent_admins a where a.auth_user_id=m.user_id and a.organization_id=m.organization_id))
+    )
+$$;
