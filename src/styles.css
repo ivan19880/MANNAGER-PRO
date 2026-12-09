@@ -251,3 +251,5 @@ details > .business-detail { padding: 8px 13px 13px; }
 .trash-entry .client-avatar { color: var(--muted); }
 .trash-date { padding-inline-start: 58px; }
 .client-menu .client-avatar { color: var(--blue); }
+.contact-import { padding-block-end: 10px; border-bottom: 1px solid var(--border); margin-block-end: 4px; }
+.contact-import small { margin: 0; }

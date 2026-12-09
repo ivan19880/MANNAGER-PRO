@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Client, Subscription, Period } from './data'
 import { doualaDateTime } from '../domain/exact-times'
@@ -8,11 +8,13 @@ import type { Payment, Renewal } from './finance'
 import { Phone } from 'lucide-react'
 import { Filters } from '../Interface'
 import { ClientCard } from './ClientCards'
+import { ContactPicker } from './ContactPicker'
 
 export type ClientValues = { full_name: string; phone: string; whatsapp: string | null; email: string | null; country: string; notes: string | null }
 export type SaveClient = (values: ClientValues, existing?: Client) => Promise<boolean>
 
 export function ClientForm({ existing, save, close, busy }: { existing?: Client; save: SaveClient; close: () => void; busy: boolean }) {
+  const formRef = useRef<HTMLFormElement>(null)
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -23,7 +25,14 @@ export function ClientForm({ existing, save, close, busy }: { existing?: Client;
     }, existing)) close()
   }
 
-  return <form className="business-form" onSubmit={submit}>
+  return <form ref={formRef} className="business-form" onSubmit={submit}>
+    {!existing && <ContactPicker apply={(contact, phone) => {
+      const fields = formRef.current?.elements
+      for (const [name, value] of [['full_name', contact.name], ['phone', phone], ['email', contact.email]] as const) {
+        const field = fields?.namedItem(name)
+        if (value && field instanceof HTMLInputElement) field.value = value.slice(0, field.maxLength)
+      }
+    }} />}
     <label>Nom et prénom<input name="full_name" defaultValue={existing?.full_name} required maxLength={150} /></label>
     <label>Téléphone<input name="phone" type="tel" defaultValue={existing?.phone ?? undefined} required maxLength={40} /></label>
     <label>WhatsApp<input name="whatsapp" type="tel" defaultValue={existing?.whatsapp ?? ''} maxLength={40} /></label>

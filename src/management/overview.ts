@@ -7,7 +7,6 @@ import type { Notice, Receipt, Reminder } from './Reminders'
 
 export type DashboardMonth = { clients: number; sales: number; renewals: number; income: bigint; expenses: bigint }
 export const emptyDashboardMonth: DashboardMonth = { clients: 0, sales: 0, renewals: 0, income: 0n, expenses: 0n }
-export type SignupMonth = { month: string; total: number }
 export type Overview = {
   timeZone: string; clients: number; active: number; expired: number; dueToday: number; dueTwo: number;
   dueSeven: number; reminders: number; unread: number; currentMonth: string; months: Record<string, DashboardMonth>; financialAccess: boolean;
@@ -16,7 +15,7 @@ export type Overview = {
 
 export function overview(input: {
   clients: Client[]; groups: Group[]; subscriptions: Subscription[]; periods: Period[]; allPeriods: Period[]; payments: Payment[];
-  renewals: Renewal[]; expenses: Expense[]; notices: Notice[]; receipts: Receipt[]; reminders: Reminder[]; signupMonths: SignupMonth[]; timeZone: string; quotedAt: number
+  renewals: Renewal[]; expenses: Expense[]; notices: Notice[]; receipts: Receipt[]; reminders: Reminder[]; timeZone: string; quotedAt: number
 }, administrator: boolean): Overview {
   const { timeZone, quotedAt } = input
   const today = doualaDateTime(quotedAt).slice(0, 10)
@@ -54,7 +53,9 @@ export function overview(input: {
   }
   const month = (value: string) => doualaDateTime(value).slice(0, 7)
   const bucket = (key: string) => result.months[key] ??= { ...emptyDashboardMonth }
-  for (const signup of input.signupMonths) bucket(signup.month).clients = Number(signup.total)
+  for (const client of input.clients) {
+    if (!client.deleted_at && !client.erased_at && Date.parse(client.created_at) <= quotedAt) bucket(month(client.created_at)).clients++
+  }
   const renewalPeriods = new Set(input.renewals.map(renewal => renewal.period_id))
   const firstPayments = new Map<string, string>()
   for (const payment of input.payments) {

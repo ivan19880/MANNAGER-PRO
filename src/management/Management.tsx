@@ -20,13 +20,13 @@ import { PushSettings } from '../push/PushSettings'
 import { Reminders, ReminderSettings } from './Reminders'
 import type { Notice, Receipt, Reminder, ReminderOverride, Rule } from './Reminders'
 import { overview } from './overview'
-import type { Overview, SignupMonth } from './overview'
+import type { Overview } from './overview'
 import type { Expense, FinancialOperation, Payment, Renewal } from './finance'
 import { message, rows, saveRow } from './data'
 import type { Client, Group, Period, Plan, Promotion, ReferencePrice, Service, Subscription } from './data'
 
 async function load(db: SupabaseClient, org: string, administrator: boolean) {
-  const [clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, settings, signups] = await Promise.all([
+  const [clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, settings] = await Promise.all([
     rows<Client>(db, 'clients', org), rows<Service>(db, 'services', org), rows<Group>(db, 'service_groups', org),
     rows<Plan>(db, 'service_plans', org), rows<Promotion>(db, 'promotions', org),
     rows<ReferencePrice>(db, 'service_reference_prices', org, 'service_id'),
@@ -38,11 +38,9 @@ async function load(db: SupabaseClient, org: string, administrator: boolean) {
     administrator ? rows<ReminderOverride>(db, 'reminder_overrides', org, 'period_id') : Promise.resolve([]),
     rows<Template>(db, 'message_templates', org), rows<Contact>(db, 'contact_logs', org),
     db.from('settings').select('time_zone').eq('organization_id', org).single(),
-    db.rpc('client_signup_months', { target_org: org }),
   ])
   if (settings.error) throw settings.error
-  if (signups.error) throw signups.error
-  return { clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, timeZone: settings.data.time_zone as string, signupMonths: signups.data as SignupMonth[], quotedAt: Date.now() }
+  return { clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, timeZone: settings.data.time_zone as string, quotedAt: Date.now() }
 }
 
 export function Management({ db, org, administrator, online, report, route }: {
@@ -127,17 +125,13 @@ export function Management({ db, org, administrator, online, report, route }: {
       target_org: org, customer: customer.id, move_to_trash: !customer.deleted_at, expected_updated_at: customer.updated_at,
     })
     if (problem) throw problem
-  })
+  }, () => customer.deleted_at ? 'Modification enregistrée.' : '')
   const purge = (ids: string[]) => {
     let feedback = ''
     return mutate(async () => {
       const { data: result, error: problem } = await db.rpc('erase_trashed_clients', { target_org: org, targets: ids, confirmed: true })
       if (problem) throw problem
-      feedback = [
-        result.removed ? `${result.removed} fiche(s) supprimée(s).` : '',
-        result.anonymized ? `${result.anonymized} fiche(s) anonymisée(s) pour l’historique.` : '',
-        result.skipped ? `${result.skipped} fiche(s) protégée(s) ou déjà traitée(s).` : '',
-      ].filter(Boolean).join(' ')
+      feedback = result.skipped ? 'Certaines fiches protégées ou déjà traitées ont été ignorées.' : ''
     }, () => feedback)
   }
   const financialWrite = (operation: string, request_id: string, details: Record<string, unknown>) => mutate(async () => {
