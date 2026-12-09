@@ -30,7 +30,7 @@ before(async () => {
   `)
   const migration = new URL('../supabase/migrations/20261208213109_foundation.sql', import.meta.url)
   await db.exec(await readFile(migration, 'utf8'))
-  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261209043248_automated_reminders.sql', '20261209043255_web_push.sql', '20261209055132_contact_history.sql', '20261209055137_administration_and_backups.sql', '20261209055143_exact_subscription_times.sql', '20261209110349_client_erasure.sql', '20261209114318_confirmed_client_trash_closure.sql']) {
+  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261209043248_automated_reminders.sql', '20261209043255_web_push.sql', '20261209055132_contact_history.sql', '20261209055137_administration_and_backups.sql', '20261209055143_exact_subscription_times.sql', '20261209110349_client_erasure.sql', '20261209114318_confirmed_client_trash_closure.sql', '20261210010000_whatsapp_templates.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'))
   }
   const { rows } = await db.query<{ id: string }>("select id from public.organizations where slug = 'streaming-by-ivanovich'")
@@ -497,12 +497,20 @@ test('Un rappel serveur crée une livraison unique par appareil autorisé', asyn
 test('WhatsApp : modèle réservé au super administrateur et contact visible dans son organisation', async () => {
   const subscription = (await db.query<{ id: string }>('select id from public.subscriptions where organization_id=$1 limit 1', [organization])).rows[0]!.id
   await asUser(manager, async () => {
-    assert.equal((await db.query('select id from public.message_templates where organization_id=$1',[organization])).rows.length, 4)
+    assert.equal((await db.query('select id from public.message_templates where organization_id=$1',[organization])).rows.length, 5)
     assert.equal((await db.query("update public.message_templates set body='Test' returning id")).rows.length, 0)
     await db.query("insert into public.contact_logs(organization_id,subscription_id,kind) values ($1,$2,'reminder')",[organization,subscription])
     await assert.rejects(db.query("insert into public.contact_logs(organization_id,subscription_id,kind,actor) values ($1,$2,'reminder',$3)",[organization,subscription,admin]), {code:'42501'})
   })
-  await asUser(otherAdmin, async () => assert.equal((await db.query('select id from public.contact_logs')).rows.length, 0))
+  await asUser(otherAdmin, async () => {
+    assert.equal((await db.query('select id from public.contact_logs')).rows.length, 0)
+    assert.equal((await db.query("update public.message_templates set body='Interdit' where organization_id=$1 returning id",[organization])).rows.length,0)
+    assert.equal((await db.query("update public.settings set whatsapp_signature='Interdit' where organization_id=$1 returning organization_id",[organization])).rows.length,0)
+  })
+  await asUser(admin, async () => {
+    assert.equal((await db.query("update public.message_templates set body='Bonjour [Nom du client]' where kind='custom' returning id")).rows.length,1)
+    assert.equal((await db.query("update public.settings set whatsapp_signature='Signature test' returning organization_id")).rows.length,1)
+  },'aal2')
 })
 
 test('Échéance exacte, planification J-0 et conservation des heures lors du renouvellement', async () => {
@@ -675,7 +683,7 @@ test('phase 11 : invitations, MFA, séparation des espaces, sauvegardes et suspe
     assert.equal((await db.query('select * from public.clients')).rows.length,0)
     assert.equal((await db.query('select * from public.services')).rows.length,6)
     assert.equal((await db.query('select * from public.reminder_rules')).rows.length,3)
-    assert.equal((await db.query('select * from public.message_templates')).rows.length,4)
+    assert.equal((await db.query('select * from public.message_templates')).rows.length,5)
     await assert.rejects(db.query(create),{code:'42501'})
     await assert.rejects(db.query('select public.platform_admin_list()'),{code:'42501'})
     await assert.rejects(db.query('select public.export_business_backup($1)',[organization]),{code:'42501'})

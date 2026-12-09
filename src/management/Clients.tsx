@@ -10,7 +10,7 @@ import { Filters } from '../Interface'
 import { ClientCard } from './ClientCards'
 import { ContactPicker } from './ContactPicker'
 
-export type ClientValues = { full_name: string; phone: string; whatsapp: string | null; email: string | null; country: string; notes: string | null }
+export type ClientValues = { full_name: string; first_name?: string | null; phone: string; whatsapp: string | null; email: string | null; country: string; notes: string | null }
 export type SaveClient = (values: ClientValues, existing?: Client) => Promise<boolean>
 
 export function ClientForm({ existing, save, close, busy }: { existing?: Client; save: SaveClient; close: () => void; busy: boolean }) {
@@ -20,13 +20,14 @@ export function ClientForm({ existing, save, close, busy }: { existing?: Client;
     const form = new FormData(event.currentTarget)
     const text = (name: string) => String(form.get(name) ?? '').trim()
     if (await save({
-      full_name: text('full_name'), phone: text('whatsapp'), whatsapp: text('whatsapp'),
+      full_name: text('full_name'), first_name: text('first_name') || null, phone: text('whatsapp'), whatsapp: text('whatsapp'),
       email: text('email') || null, country: text('country').toUpperCase(), notes: text('notes') || null,
     }, existing)) close()
   }
 
   return <form ref={formRef} className="business-form" onSubmit={submit}>
     <label>Nom et prénom<input name="full_name" defaultValue={existing?.full_name} required maxLength={150} /></label>
+    <label>Prénom (facultatif, pour les messages)<input name="first_name" defaultValue={existing?.first_name ?? ''} maxLength={150} /></label>
     <label>WhatsApp<input name="whatsapp" type="tel" autoComplete="tel" defaultValue={existing?.whatsapp || existing?.phone || ''} required maxLength={40} /></label>
     <ContactPicker apply={(contact, phone) => {
       const fields = formRef.current?.elements
