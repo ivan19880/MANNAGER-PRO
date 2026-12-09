@@ -30,7 +30,7 @@ import { message, rows, saveRow } from './data'
 import type { Client, Group, Period, Plan, Promotion, ReferencePrice, Service, Subscription } from './data'
 
 async function load(db: SupabaseClient, org: string, administrator: boolean) {
-  const [clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, settings] = await Promise.all([
+  const [clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, settings, organization] = await Promise.all([
     rows<Client>(db, 'clients', org), rows<Service>(db, 'services', org), rows<Group>(db, 'service_groups', org),
     rows<Plan>(db, 'service_plans', org), rows<Promotion>(db, 'promotions', org),
     rows<ReferencePrice>(db, 'service_reference_prices', org, 'service_id'),
@@ -41,10 +41,12 @@ async function load(db: SupabaseClient, org: string, administrator: boolean) {
     rows<Reminder>(db, 'reminders', org), rows<Rule>(db, 'reminder_rules', org),
     administrator ? rows<ReminderOverride>(db, 'reminder_overrides', org, 'period_id') : Promise.resolve([]),
     rows<Template>(db, 'message_templates', org), rows<Contact>(db, 'contact_logs', org),
-    db.from('settings').select('time_zone').eq('organization_id', org).single(),
+    db.from('settings').select('time_zone,whatsapp_signature').eq('organization_id', org).single(),
+    db.from('organizations').select('name').eq('id', org).single(),
   ])
   if (settings.error) throw settings.error
-  return { clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, timeZone: settings.data.time_zone as string, quotedAt: Date.now() }
+  if (organization.error) throw organization.error
+  return { clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, timeZone: settings.data.time_zone as string, company: organization.data.name as string, signature: (settings.data.whatsapp_signature ?? organization.data.name) as string, quotedAt: Date.now() }
 }
 
 export function Management({ db, org, administrator, platformOwner = false, online, report, route }: {
@@ -247,8 +249,13 @@ export function Management({ db, org, administrator, platformOwner = false, onli
         const { error: problem } = await db.from('settings').update({ time_zone: timeZone }).eq('organization_id', org)
         if (problem) throw problem
       })} />}
-    {(route === 'whatsapp' || whatsappScope(route) || (route === 'modeles-whatsapp' && administrator)) && <Messages key={route} scope={whatsappScope(route)} templatesOnly={route === 'modeles-whatsapp'} data={data} templates={data.templates} contacts={data.contacts} administrator={administrator} busy={busy}
-      update={(template, body) => mutate(() => saveRow(db, org, 'message_templates', { body }, template))}
+    {(route === 'whatsapp' || whatsappScope(route) || (route === 'modeles-whatsapp' && administrator)) && <Messages key={route} scope={whatsappScope(route)} templatesOnly={route === 'modeles-whatsapp'} data={{ ...data, quotedAt: now }} templates={data.templates} contacts={data.contacts} administrator={administrator} busy={busy}
+      update={(kind, body, template) => mutate(() => saveRow(db, org, 'message_templates', template ? { body } : { kind, body }, template))}
+      saveSignature={signature => mutate(async () => {
+        const { data: saved, error: problem } = await db.from('settings').update({ whatsapp_signature: signature }).eq('organization_id', org).select('organization_id').maybeSingle()
+        if (problem) throw problem
+        if (!saved) throw new Error('Modification de la signature non autorisée.')
+      })}
       contact={(subscription, kind) => mutate(() => saveRow(db, org, 'contact_logs', { subscription_id: subscription, kind }))} />}
     {(route === 'calendrier' || route.startsWith('cal-')) && <Calendar key={route} data={data} selected={route.startsWith('cal-') ? route.slice(4) : undefined} />}
     {route === 'statistiques' && administrator && <Statistics data={data} payments={data.payments} expenses={data.expenses} />}
