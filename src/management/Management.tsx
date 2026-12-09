@@ -87,7 +87,7 @@ export function Management({ db, org, administrator, platformOwner = false, onli
   }, [db, org, online, reload, administrator, report])
 
   async function mutate(work: () => Promise<unknown>, feedback = () => 'Modification enregistrée.') {
-    if (locked.current || !navigator.onLine) return false
+    if (locked.current || !navigator.onLine) { setNotice('Une opération est en cours ou la connexion est indisponible.'); return false }
     locked.current = true
     setBusy(true)
     setNotice('')
@@ -95,9 +95,7 @@ export function Management({ db, org, administrator, platformOwner = false, onli
     try {
       await work()
       persisted = true
-      const refreshed = await load(db, org, administrator)
-      setData(refreshed)
-      report(overview(refreshed, administrator))
+      setReload(value => value + 1)
       setNotice(feedback())
       return true
     } catch (problem) {
