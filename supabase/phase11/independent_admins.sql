@@ -85,7 +85,7 @@ begin
   if exists(select 1 from auth.users u where lower(u.email)=normalized) then
     raise exception 'Un compte existe déjà pour cette adresse' using errcode='23505';
   end if;
-  if (select count(*) from private.independent_admins where created_at>now()-interval '1 hour')>=10 then
+  if (select count(*) from private.platform_admin_events where action in ('created','reissued') and created_at>now()-interval '1 hour')>=10 then
     raise exception 'Trop d’invitations récentes' using errcode='22023';
   end if;
   update private.independent_admins set status='revoked',updated_at=now()
@@ -134,6 +134,9 @@ declare a private.independent_admins%rowtype; org uuid;
 begin
   if (auth.jwt()->>'aal') is distinct from 'aal2' or not exists(select 1 from auth.mfa_factors f where f.user_id=auth.uid() and f.status='verified') then
     raise exception 'Double authentification requise' using errcode='42501';
+  end if;
+  if not exists(select 1 from auth.users u where u.id=auth.uid() and nullif(u.encrypted_password,'') is not null) then
+    raise exception 'Mot de passe personnel requis' using errcode='42501';
   end if;
   if not private.my_pending_invitation() then raise exception 'Invitation invalide ou expirée' using errcode='42501'; end if;
   select * into a from private.independent_admins where auth_user_id=auth.uid() for update;
@@ -244,3 +247,28 @@ returns public.member_role language sql stable security definer set search_path=
         and not exists(select 1 from private.independent_admins a where a.auth_user_id=m.user_id and a.organization_id=m.organization_id))
     )
 $$;
+
+-- Resend only to a user previously bound by our Auth admin service; never claim an unrelated account.
+create function private.reopen_admin_invitation(invitation uuid) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare a private.independent_admins%rowtype;
+begin
+  if not private.is_platform_owner() then raise exception 'Accès réservé au propriétaire' using errcode='42501'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('independent-admin-invitations',0));
+  select * into a from private.independent_admins where id=invitation for update;
+  if not found or a.status not in ('pending','revoked') or a.auth_user_id is null
+    or a.organization_id is not null or exists(select 1 from public.memberships m where m.user_id=a.auth_user_id)
+    or not exists(select 1 from auth.users u where u.id=a.auth_user_id and lower(u.email)=a.email) then
+    raise exception 'Invitation non renouvelable' using errcode='22023';
+  end if;
+  if (select count(*) from private.platform_admin_events where action in ('created','reissued') and created_at>now()-interval '1 hour')>=10 then
+    raise exception 'Trop d’invitations récentes' using errcode='22023';
+  end if;
+  update private.independent_admins set status='pending',expires_at=now()+interval '1 hour',updated_at=now() where id=invitation;
+  insert into private.platform_admin_events(invitation_id,actor,action) values(a.id,auth.uid(),'reissued');
+  return jsonb_build_object('email',a.email,'account',a.auth_user_id);
+end $$;
+create function public.reopen_admin_invitation(invitation uuid) returns jsonb
+language sql security invoker set search_path='' as $$ select private.reopen_admin_invitation(invitation) $$;
+revoke all on function private.reopen_admin_invitation(uuid),public.reopen_admin_invitation(uuid) from public,anon;
+grant execute on function private.reopen_admin_invitation(uuid),public.reopen_admin_invitation(uuid) to authenticated;
