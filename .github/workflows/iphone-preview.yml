@@ -69,7 +69,17 @@ jobs:
             echo "::error::Impossible de vérifier le sous-domaine Workers (HTTP $code)."
             exit 1
           fi
-          get workers/subdomain "$RUNNER_TEMP/ivn-subdomain.json"
+          for attempt in {1..10}; do
+            code=$(curl -sS --max-time 15 -o "$RUNNER_TEMP/ivn-subdomain.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/workers/subdomain")
+            [[ "$code" == 200 ]] && break
+            [[ "$code" == 404 ]] || break
+            sleep 3
+          done
+          if [[ "$code" != 200 ]]; then
+            echo "::error::Le sous-domaine Workers n'est pas confirmé (HTTP $code)."
+            jq -c '[.errors[]? | {code,message}]' "$RUNNER_TEMP/ivn-subdomain.json"
+            exit 1
+          fi
           subdomain=$(jq -er '.result.subdomain | select(test("^[a-z0-9-]+$"))' "$RUNNER_TEMP/ivn-subdomain.json")
           echo "url=https://$WORKER_NAME.$subdomain.workers.dev" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
