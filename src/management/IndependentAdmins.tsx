@@ -1,3 +1,4 @@
+import { DeleteControl } from './DeleteControl'
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -57,6 +58,18 @@ export function IndependentAdmins({ db }: { db: SupabaseClient }) {
     finally { setBusy(false); await reload() }
   }
 
+  async function removeAdmin(id: string, phrase: string, reason: string) {
+    setBusy(true); setNotice(''); setLink('')
+    try {
+      const { error } = await db.rpc('remove_independent_admin', { target: id, phrase, reason })
+      if (error) throw error
+      setNotice('Administrateur supprimé. Son accès est définitivement révoqué ; ses données commerciales sont conservées.')
+      await reload()
+      return true
+    } catch (e) { setNotice(message(e)); return false }
+    finally { setBusy(false) }
+  }
+
   async function change() {
     if (!confirm) return
     setBusy(true); setNotice('')
@@ -105,6 +118,7 @@ export function IndependentAdmins({ db }: { db: SupabaseClient }) {
         {(['suspended','archived'].includes(a.status)) && <button type="button" disabled={busy} onClick={() => setConfirm({id:a.id,status:'active',name:a.name})}>Réactiver</button>}
         {(['active','suspended'].includes(a.status)) && <button type="button" disabled={busy} onClick={() => setConfirm({id:a.id,status:'archived',name:a.name})}>Archiver</button>}
       </div>
+      <DeleteControl title={a.reference + ' · ' + a.name} description="Révocation définitive de l’accès et retrait de la liste. Son espace commercial et son compte Auth technique restent conservés ; la suppression ne peut pas être annulée." busy={busy} remove={(phrase,reason)=>removeAdmin(a.id,phrase,reason)} />
     </article>)}
   </section>
 }
