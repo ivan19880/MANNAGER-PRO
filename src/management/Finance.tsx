@@ -1,3 +1,5 @@
+import { DeleteControl } from './DeleteControl'
+import type { DeleteRecord } from './DeleteControl'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Client, Period, Service, Group, Subscription } from './data'
@@ -90,8 +92,8 @@ function PaymentForm({ editing, data, payments, stamp, busy, write, close }: {
   </form>
 }
 
-export function Finance({ data, payments, stamp, busy, write, correction, route }: {
-  data: FinanceData; payments: Payment[]; stamp: string; busy: boolean; write: FinancialOperation; correction?: FinancialOperation; route: string
+export function Finance({ data, payments, stamp, busy, write, correction, route, remove }: {
+  data: FinanceData; payments: Payment[]; stamp: string; busy: boolean; write: FinancialOperation; correction?: FinancialOperation; route: string; remove?: DeleteRecord
 }) {
   const detail = route.startsWith('paiement-PAY-')
   const creating = route === 'nouveau-paiement'
@@ -153,6 +155,7 @@ export function Finance({ data, payments, stamp, busy, write, correction, route 
           {payment.status === 'pending' && <div className="business-actions"><button type="button" onClick={() => setEditing({ payment })}>Traiter le paiement</button></div>}
           {isReceipt(payment) && <div className="business-actions"><button type="button" onClick={() => setEditing({ payment, refund: true })}>Rembourser</button></div>}
           {correction && <div className="business-actions"><button type="button" onClick={() => setCorrecting(payment.id)}>Modifier la date</button></div>}
+          {remove && <DeleteControl title={payment.reference} description="Cette écriture disparaîtra des encaissements et des statistiques. Cela ne rembourse aucun argent. Ne supprimez que les saisies erronées ou dont vous pouvez légalement retirer la trace comptable." busy={busy} remove={async (phrase,reason)=>{const ok=await remove('payments',payment.id,phrase,reason);if(ok)location.hash='paiements';return ok}} />}
           {correction && correcting === payment.id && <CorrectFinancialDate kind="payment" id={payment.id}
             previous={payment.occurred_at} busy={busy} write={correction} close={() => setCorrecting(undefined)} />}
         </div>
@@ -161,8 +164,8 @@ export function Finance({ data, payments, stamp, busy, write, correction, route 
   </section>
 }
 
-export function Expenses({ expenses, periods, subscriptions, stamp, busy, write, creating }: {
-  expenses: Expense[]; periods: Period[]; subscriptions: Subscription[]; stamp: string; busy: boolean; write: FinancialOperation; creating: boolean
+export function Expenses({ expenses, periods, subscriptions, stamp, busy, write, creating, remove }: {
+  expenses: Expense[]; periods: Period[]; subscriptions: Subscription[]; stamp: string; busy: boolean; write: FinancialOperation; creating: boolean; remove?: DeleteRecord
 }) {
   const save = useFinancialRequest(write)
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -193,7 +196,7 @@ export function Expenses({ expenses, periods, subscriptions, stamp, busy, write,
       {!expenses.length && <p>Aucune dépense enregistrée.</p>}
       {[...expenses].sort((a, b) => b.occurred_at.localeCompare(a.occurred_at)).map(item => <details key={item.id}>
         <summary><strong>{item.description} · {money(item.amount_xaf)}</strong><span>{doualaInput(item.occurred_at).replace('T', ' ')}</span></summary>
-        <div className="business-detail"><p>{item.reference} · {item.period_id ? 'Coût de revient associé à la période' : 'Dépense générale'}</p></div>
+        <div className="business-detail"><p>{item.reference} · {item.period_id ? 'Coût de revient associé à la période' : 'Dépense générale'}</p>{remove && <DeleteControl title={item.reference} description="Cette dépense sera retirée des statistiques et du bilan. Conservez les justificatifs requis." busy={busy} remove={(phrase,reason)=>remove('expenses',item.id,phrase,reason)} />}</div>
       </details>)}
     </div></>}
   </section>
