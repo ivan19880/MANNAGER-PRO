@@ -46,6 +46,7 @@ export function Management({ db, org, administrator, online, report }: {
   const [reload, setReload] = useState(0)
   const [renewing, setRenewing] = useState<string | null>(null)
   const locked = useRef(false)
+  const openedHash = useRef('')
 
   useEffect(() => {
     if (!online) return
@@ -67,12 +68,24 @@ export function Management({ db, org, administrator, online, report }: {
   }, [db, org, online, reload, administrator, report])
 
   useEffect(() => {
-    if (!data || !online || !/^#abonnement-SUB-[0-9]{6,}$/.test(window.location.hash)) return
-    const detail = document.getElementById(window.location.hash.slice(1))
-    if (detail instanceof HTMLDetailsElement) {
-      detail.open = true
-      detail.scrollIntoView()
+    if (!data || !online) return
+    const openSubscription = () => {
+      const hash = window.location.hash
+      if (!/^#abonnement-SUB-[0-9]{6,}$/.test(hash)) {
+        openedHash.current = ''
+        return
+      }
+      if (openedHash.current === hash) return
+      const detail = document.getElementById(hash.slice(1))
+      if (detail instanceof HTMLDetailsElement) {
+        detail.open = true
+        detail.scrollIntoView({ block: 'start', inline: 'nearest' })
+        openedHash.current = hash
+      }
     }
+    openSubscription()
+    window.addEventListener('hashchange', openSubscription)
+    return () => window.removeEventListener('hashchange', openSubscription)
   }, [data, online])
 
   async function mutate(work: () => Promise<unknown>) {
