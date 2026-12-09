@@ -20,22 +20,21 @@ export function ClientForm({ existing, save, close, busy }: { existing?: Client;
     const form = new FormData(event.currentTarget)
     const text = (name: string) => String(form.get(name) ?? '').trim()
     if (await save({
-      full_name: text('full_name'), phone: text('phone'), whatsapp: text('whatsapp') || null,
+      full_name: text('full_name'), phone: text('whatsapp'), whatsapp: text('whatsapp'),
       email: text('email') || null, country: text('country').toUpperCase(), notes: text('notes') || null,
     }, existing)) close()
   }
 
   return <form ref={formRef} className="business-form" onSubmit={submit}>
-    {!existing && <ContactPicker apply={(contact, phone) => {
-      const fields = formRef.current?.elements
-      for (const [name, value] of [['full_name', contact.name], ['phone', phone], ['email', contact.email]] as const) {
-        const field = fields?.namedItem(name)
-        if (value && field instanceof HTMLInputElement) field.value = value.slice(0, field.maxLength)
-      }
-    }} />}
     <label>Nom et prénom<input name="full_name" defaultValue={existing?.full_name} required maxLength={150} /></label>
-    <label>Téléphone<input name="phone" type="tel" defaultValue={existing?.phone ?? undefined} required maxLength={40} /></label>
-    <label>WhatsApp<input name="whatsapp" type="tel" defaultValue={existing?.whatsapp ?? ''} maxLength={40} /></label>
+    <label>WhatsApp<input name="whatsapp" type="tel" autoComplete="tel" defaultValue={existing?.whatsapp || existing?.phone || ''} required maxLength={40} /></label>
+    <ContactPicker apply={(contact, phone) => {
+      const fields = formRef.current?.elements
+      const name = fields?.namedItem('full_name')
+      const number = fields?.namedItem('whatsapp')
+      if (name instanceof HTMLInputElement && !name.value.trim() && contact.name) name.value = contact.name.slice(0,150)
+      if (number instanceof HTMLInputElement && phone) number.value = phone.slice(0,40)
+    }} />
     <label>Code pays ISO<input name="country" defaultValue={existing?.country ?? 'CM'} required pattern="[A-Za-z]{2}" maxLength={2} /></label>
     <label>Adresse e-mail<input name="email" type="email" defaultValue={existing?.email ?? ''} maxLength={254} /></label>
     <label>Notes<textarea name="notes" defaultValue={existing?.notes ?? ''} maxLength={4000} /></label>
