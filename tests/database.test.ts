@@ -20,7 +20,7 @@ before(async () => {
     create role service_role;
     create schema auth;
     grant usage on schema auth to anon, authenticated;
-    create table auth.users (id uuid primary key);
+    create table auth.users (id uuid primary key, email_confirmed_at timestamptz default now(), is_anonymous boolean not null default false);
     create table auth.mfa_factors (user_id uuid references auth.users, status text);
     create table auth.sessions (id uuid primary key, user_id uuid references auth.users);
     create function auth.jwt() returns jsonb language sql stable as
@@ -30,13 +30,13 @@ before(async () => {
   `)
   const migration = new URL('../supabase/migrations/20261208213109_foundation.sql', import.meta.url)
   await db.exec(await readFile(migration, 'utf8'))
-  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261209043248_automated_reminders.sql', '20261209043255_web_push.sql', '20261209044211_contact_history.sql']) {
+  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261209043248_automated_reminders.sql', '20261209043255_web_push.sql', '20261209044211_contact_history.sql', '20261209045343_administration_and_backups.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'))
   }
   const { rows } = await db.query<{ id: string }>("select id from public.organizations where slug = 'streaming-by-ivanovich'")
   organization = rows[0]!.id
   for (const user of [admin, manager, outsider, otherAdmin]) {
-    await db.query('insert into auth.users values ($1)', [user])
+    await db.query('insert into auth.users(id) values ($1)', [user])
     await db.query('insert into auth.sessions values ($1, $1)', [user])
   }
   await db.query("insert into public.organizations (id, slug, name) values ($1, 'test-other', 'Autre espace')", [otherOrg])

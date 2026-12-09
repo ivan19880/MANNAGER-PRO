@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { Administration } from './Administration'
 import { Catalog } from './Catalog'
 import { Clients } from './Clients'
 import type { SaveClient } from './Clients'
@@ -167,6 +168,7 @@ export function Management({ db, org, administrator, online, report }: {
       contact={(subscription, kind) => mutate(() => saveRow(db, org, 'contact_logs', { subscription_id: subscription, kind }))} />
     <Calendar data={data} />
     {administrator && <Statistics data={data} payments={data.payments} expenses={data.expenses} />}
+    {administrator && <Administration db={db} org={org} {...data} refreshed={() => setReload(value => value + 1)} />}
     <Catalog {...data} administrator={administrator} busy={busy}
       save={(table, values, entry) => mutate(() => saveRow(db, org, table, values, entry))} />
   </div>
