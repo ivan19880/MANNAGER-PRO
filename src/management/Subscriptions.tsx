@@ -4,6 +4,7 @@ import type { Client, Group, Period, Plan, Promotion, Service, Subscription } fr
 import { money, unitLabels } from './data'
 import { doualaDateTime, durationEnd, fromDoualaDateTime, statusAt } from '../domain/exact-times'
 import type { DurationUnit, SubscriptionStatus } from '../domain/subscription-dates'
+import { Filters, RecordLink } from '../Interface'
 import { ClientForm } from './Clients'
 import type { SaveClient } from './Clients'
 
@@ -14,10 +15,12 @@ const statuses: Record<SubscriptionStatus, string> = {
 type Data = { clients: Client[]; groups: Group[]; services: Service[]; plans: Plan[]; promotions: Promotion[]; today: string; now: number; allPeriods: Period[]; quotedAt: number; busy: boolean }
 type SaveSubscription = (values: Record<string, unknown>) => Promise<boolean>
 
-export function Subscriptions({ subscriptions, periods, save, saveClient, onRenew, ...data }: Data & {
-  subscriptions: Subscription[]; periods: Period[]; save: SaveSubscription; saveClient: SaveClient; onRenew: (id: string) => void
+export function Subscriptions({ subscriptions, periods, save, saveClient, onRenew, route, selection, ...data }: Data & {
+  subscriptions: Subscription[]; periods: Period[]; save: SaveSubscription; saveClient: SaveClient; onRenew: (id: string) => void; route: string; selection?: Set<string>
 }) {
-  const [editing, setEditing] = useState<string | null>(null)
+  const detail = route.startsWith('abonnement-SUB-')
+  const creating = route === 'nouvel-abonnement'
+  const [editing, setEditing] = useState<string | null>(creating ? 'new' : null)
   const [newClient, setNewClient] = useState(false)
   const [search, setSearch] = useState('')
   const [service, setService] = useState('')
@@ -29,7 +32,7 @@ export function Subscriptions({ subscriptions, periods, save, saveClient, onRene
   const period = periods.find(item => item.subscription_id === editing)
   const filtered = subscriptions.flatMap(subscription => {
     const current = periods.find(item => item.subscription_id === subscription.id)
-    if (!current) return []
+    if (!current || (detail ? route !== `abonnement-${subscription.reference}` : selection && !selection.has(subscription.id))) return []
     const client = data.clients.find(item => item.id === subscription.client_id)
     const group = data.groups.find(item => item.id === subscription.group_id)
     const activePeriod = data.allPeriods.find(item => item.subscription_id === subscription.id &&
@@ -38,34 +41,41 @@ export function Subscriptions({ subscriptions, periods, save, saveClient, onRene
     const computedStatus = statusAt(effective.activation_at, effective.expires_at, data.now,
       subscription.administrative_status === 'open' ? undefined : subscription.administrative_status)
     const exactDay = doualaDateTime(current.expires_at).slice(0, 10)
-    if ((service && service !== group?.service_id) || (groupFilter && groupFilter !== group?.id)
+    if (!detail && ((service && service !== group?.service_id) || (groupFilter && groupFilter !== group?.id)
       || (status && status !== computedStatus) || (start && exactDay < start)
-      || (end && exactDay > end)) return []
+      || (end && exactDay > end))) return []
     const text = [client?.full_name, client?.phone_normalized, subscription.reference, group?.name].join(' ').toLocaleLowerCase('fr')
     return text.includes(search.trim().toLocaleLowerCase('fr')) ? [{ subscription, current, client, group, computedStatus }] : []
   }).sort((a, b) => Date.parse(a.current.expires_at) - Date.parse(b.current.expires_at))
 
   return <section id="abonnements" className="panel business-panel">
-    <div className="business-heading"><h2>Abonnements <span>{subscriptions.length}</span></h2>
-      <button className="primary" type="button" onClick={() => setEditing('new')}>Nouvel abonnement</button>
-    </div>
+    <h1>{detail ? 'Fiche abonnement' : ({
+      'nouvel-abonnement': 'Nouvel abonnement', 'abonnements-actifs': 'Abonnements actifs', 'abonnements-expires': 'Abonnements expirés',
+      'echeances-proches': 'Échéances proches', 'abonnements-archives': 'Archives',
+    } as Record<string, string>)[route] ?? 'Tous les abonnements'}</h1>
     {editing === 'new' && <>
       <button type="button" onClick={() => setNewClient(!newClient)}>{newClient ? 'Fermer la création client' : 'Créer un client'}</button>
       {newClient && <ClientForm save={saveClient} close={() => setNewClient(false)} busy={data.busy} />}
     </>}
-    {editing && <SubscriptionForm key={editing} {...data} existing={entry} period={period} save={save} close={() => { setEditing(null); setNewClient(false) }} />}
-    <div className="business-filters">
-      <label>Client ou référence<input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
+    {editing && <SubscriptionForm key={editing} {...data} existing={entry} period={period} save={save} close={() => { if (creating) location.hash = 'abonnements'; else setEditing(null); setNewClient(false) }} />}
+    {!detail && !creating && <div className="search-row">
+      <input aria-label="Client ou référence" placeholder="Client ou référence" type="search" value={search} onChange={event => setSearch(event.target.value)} />
+      <Filters>
       <label>Service<select value={service} onChange={event => { setService(event.target.value); setGroupFilter('') }}><option value="">Tous</option>{data.services.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <label>Sous-groupe<select value={groupFilter} onChange={event => setGroupFilter(event.target.value)}><option value="">Tous</option>{data.groups.filter(item => !service || item.service_id === service).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <label>Statut<select value={status} onChange={event => setStatus(event.target.value)}><option value="">Tous</option>{Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <label>Expiration à partir du<input type="date" value={start} onChange={event => setStart(event.target.value)} /></label>
       <label>Expiration jusqu’au<input type="date" value={end} onChange={event => setEnd(event.target.value)} /></label>
-    </div>
-    <div className="business-list">
+      </Filters>
+    </div>}
+    {!creating && <div className="business-list">
       {filtered.length === 0 && <p>Aucun abonnement pour ces critères.</p>}
-      {filtered.map(({ subscription, current, client, group, computedStatus }) => <details key={subscription.id} id={`abonnement-${subscription.reference}`}>
-        <summary><strong>{client?.full_name ?? subscription.reference} · {group?.name}</strong><span className={`subscription-status ${computedStatus}`}>{statuses[computedStatus]} · {doualaDateTime(current.expires_at).replace('T', ' ')}</span></summary>
+      {filtered.map(({ subscription, current, client, group, computedStatus }) => !detail ? <RecordLink key={subscription.id} to={`abonnement-${subscription.reference}`} name={`${client?.full_name ?? subscription.reference} — ${group?.name ?? ''}`}
+        subtitle={`${data.plans.find(plan => plan.id === current.plan_id)?.name ?? ''} · ${current.duration_quantity} ${unitLabels[current.duration_unit]}`}
+        meta={doualaDateTime(current.expires_at).replace('T', ' · ')} value={statuses[computedStatus]}
+        tone={computedStatus === 'expired' ? 'red' : ['urgent','expiring-soon','due-today'].includes(computedStatus) ? 'orange' : 'green'} />
+        : <article key={subscription.id} className="card">
+        <h2>{client?.full_name ?? subscription.reference} · {group?.name}</h2><small>{statuses[computedStatus]}</small>
         <div className="business-detail">
           <p>{subscription.reference} · Du {doualaDateTime(current.activation_at).replace('T', ' ')} au {doualaDateTime(current.expires_at).replace('T', ' ')} · {money(current.final_price_xaf)}</p>
           {subscription.notes && <p className="business-notes">{subscription.notes}</p>}
@@ -74,8 +84,8 @@ export function Subscriptions({ subscriptions, periods, save, saveClient, onRene
             {client && <a href={`https://wa.me/${(client.whatsapp_normalized ?? client.phone_normalized).slice(1)}`} target="_blank" rel="noreferrer">WhatsApp</a>}
           </div>
         </div>
-      </details>)}
-    </div>
+      </article>)}
+    </div>}
   </section>
 }
 

@@ -50,12 +50,15 @@ export function Reminders({ notices, receipts, reminders, subscriptions, clients
     if (view === 'renewals') return notice.kind === 'renewal'
     return view === 'all' || (view === 'read' ? !!receipt?.read_at : !receipt?.read_at)
   }).sort((a, b) => b.created_at.localeCompare(a.created_at))
-  const unread = notices.filter(notice => !receiptById.get(notice.id)?.read_at).length
+  const unread = notices.filter(notice => {
+    const receipt = receiptById.get(notice.id)
+    return !receipt?.read_at && !receipt?.archived_at
+  }).length
   const activeReminders = reminders.filter(item => !item.published_at && !item.cancelled_at)
   const scheduled = activeReminders.sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at)).slice(0, 10)
 
   return <section id="notifications" className="panel business-panel">
-    <div className="business-heading"><h2>Notifications <span>{unread} non lue(s)</span></h2>
+    <div className="business-heading"><h1>Notifications</h1>
       <button type="button" disabled={busy || !unread} onClick={() => void mark(null, false)}>Tout marquer comme lu</button></div>
     <div className="business-filters"><label>Filtrer les notifications<select value={view} onChange={event => setView(event.target.value)}>
       <option value="all">Toutes</option><option value="unread">Non lues</option><option value="read">Lues</option><option value="archive">Archivées</option><option value="expired">Abonnements expirés</option><option value="payments">Paiements</option><option value="renewals">Renouvellements</option>
@@ -69,11 +72,17 @@ export function Reminders({ notices, receipts, reminders, subscriptions, clients
         const receipt = receiptById.get(notice.id)
         const expiry = notice.deadline_at ? localInstant(notice.deadline_at, 'Africa/Douala') : notice.expiration_date
         const whatsApp = notice.kind === 'reminder' ? messageUrl(client, group, expiry, expired(notice), templates, periods.find(item => item.subscription_id === notice.subscription_id)) : undefined
-        const title = notice.kind === 'reminder' ? (notice.days_before === 0 ? 'Échéance' : `Rappel J-${notice.days_before}`)
+        const title = notice.kind === 'reminder' ? (notice.days_before === 0 ? 'À expiration' : `Échéance dans ${notice.days_before} jour${notice.days_before === 1 ? '' : 's'}`)
           : { payment: 'Nouveau paiement', refund: 'Remboursement', renewal: 'Renouvellement' }[notice.kind]
         return <details key={notice.id}>
-          <summary><strong>{title} · {group}</strong>
-            <span>{receipt?.read_at ? 'Lue' : 'Non lue'} · {localInstant(notice.created_at, timeZone)}</span></summary>
+          <summary className="notice-summary">
+            <span className="grow"><strong>{title}</strong><small>{client?.full_name} — {group}</small>
+              <small>{notice.kind === 'reminder' ? expiry : localInstant(notice.created_at, timeZone)}</small></span>
+            <span className="entry-end">
+              {notice.kind === 'reminder' && <strong className={notice.days_before === 7 ? 'blue' : 'orange'}>J-{notice.days_before}</strong>}
+              <small>{receipt?.read_at ? 'Lue' : 'Non lue'}</small>
+            </span>
+          </summary>
           <div className="business-detail">
             <p>{client?.full_name ?? subscription?.reference} · Expiration le {expiry}</p>
             {notice.scheduled_at && <p>Prévue le {localInstant(notice.scheduled_at, timeZone)}</p>}
@@ -131,7 +140,7 @@ export function ReminderSettings({ rules, overrides, periods, subscriptions, tim
   }
 
   return <section id="regles-rappels" className="panel business-panel">
-    <div className="business-heading"><h2>Paramètres des rappels</h2>
+    <div className="business-heading"><h1>Rappels automatiques</h1>
       <button type="button" className="primary" onClick={() => setEditing('new')}>Ajouter une règle</button></div>
     <form className="business-form" onSubmit={event => {
       event.preventDefault()

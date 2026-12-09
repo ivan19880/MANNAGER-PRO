@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Client, Period, Service, Group, Subscription } from './data'
+import { Filters, RecordLink, Tile } from '../Interface'
+import { ReferenceIcon } from '../ReferenceIcon'
 import { money } from './data'
 import {
   doualaInput, doualaTimestamp, exportPayments, isReceipt, netAmount, paymentMethods, paymentStatuses, useFinancialRequest,
@@ -88,15 +90,18 @@ function PaymentForm({ editing, data, payments, stamp, busy, write, close }: {
   </form>
 }
 
-export function Finance({ data, payments, stamp, busy, write, correction }: {
-  data: FinanceData; payments: Payment[]; stamp: string; busy: boolean; write: FinancialOperation; correction?: FinancialOperation
+export function Finance({ data, payments, stamp, busy, write, correction, route }: {
+  data: FinanceData; payments: Payment[]; stamp: string; busy: boolean; write: FinancialOperation; correction?: FinancialOperation; route: string
 }) {
-  const [editing, setEditing] = useState<Editing>()
+  const detail = route.startsWith('paiement-PAY-')
+  const creating = route === 'nouveau-paiement'
+  const [editing, setEditing] = useState<Editing | undefined>(creating ? {} : undefined)
   const [correcting, setCorrecting] = useState<string>()
   const [filter, setFilter] = useState({ search: '', service: '', method: '', status: '', start: '', end: '' })
   const change = (key: keyof typeof filter, value: string) => setFilter(current => ({ ...current, [key]: value }))
   const items = payments.map(payment => ({ payment, ...paymentContext(payment, data) })).filter(({ payment, client, service, subscription }) => {
     const date = doualaInput(payment.occurred_at).slice(0, 10)
+    if (detail) return route === `paiement-${payment.reference}`
     return (!filter.service || service?.id === filter.service) && (!filter.method || payment.method === filter.method)
       && (!filter.status || payment.status === filter.status) && (!filter.start || date >= filter.start) && (!filter.end || date <= filter.end)
       && [client?.full_name, subscription?.reference, payment.reference, payment.transaction_reference].join(' ')
@@ -104,20 +109,26 @@ export function Finance({ data, payments, stamp, busy, write, correction }: {
   }).sort((a, b) => b.payment.occurred_at.localeCompare(a.payment.occurred_at))
 
   return <section id="paiements" className="panel business-panel">
-    <div className="business-heading"><h2>Paiements <span>{payments.length}</span></h2>
-      <div className="business-actions"><button className="primary" type="button" onClick={() => setEditing({})}>Nouveau paiement</button>
-        <button type="button" disabled={!items.length} onClick={() => exportPayments(
+    <h1>{detail ? 'Détail du paiement' : creating ? 'Nouveau paiement' : 'Paiements'}</h1>
+    {!detail && !creating && <>
+      <div className="tile-grid">
+        <Tile icon="wallet" label="Encaissements" value={money(payments.reduce((total, payment) => Date.parse(payment.occurred_at) <= Date.parse(stamp) ? total + netAmount(payment) : total, 0n))} tone="green" />
+        <Tile icon="receipt" label="Transactions" value={payments.length} />
+      </div>
+      <div className="action-row"><a className="primary grow" href="#nouveau-paiement"><ReferenceIcon name="plus" /> Nouveau paiement</a>
+        <button className="icon-button" type="button" aria-label="Exporter CSV" disabled={!items.length} onClick={() => exportPayments(
           ['Référence', 'Client', 'Abonnement', 'Service', 'Date (Douala)', 'Montant FCFA', 'Impact reçu FCFA', 'Mode', 'Statut', 'Transaction', 'Gestionnaire', 'Notes'],
           items.map(({ payment, client, subscription, service }) => [payment.reference, client?.full_name ?? null,
             subscription?.reference ?? null, service?.name ?? null, doualaInput(payment.occurred_at).replace('T', ' '),
             payment.amount_xaf, netAmount(payment), paymentMethods[payment.method], paymentStatuses[payment.status],
             payment.transaction_reference, payment.actor_label, payment.notes]),
-        )}>Exporter CSV</button></div>
-    </div>
+        )}><ReferenceIcon name="download" /></button></div>
+    </>}
     {editing && <PaymentForm key={`${editing.payment?.id ?? 'new'}-${editing.refund ?? false}`} editing={editing}
-      data={data} payments={payments} stamp={stamp} busy={busy} write={write} close={() => setEditing(undefined)} />}
-    <div className="business-filters">
-      <label>Client ou référence<input type="search" value={filter.search} onChange={event => change('search', event.target.value)} /></label>
+      data={data} payments={payments} stamp={stamp} busy={busy} write={write} close={() => { if (creating) location.hash = 'paiements'; else setEditing(undefined) }} />}
+    {!detail && !creating && <><div className="search-row">
+      <input aria-label="Client ou référence" placeholder="Client ou référence" type="search" value={filter.search} onChange={event => change('search', event.target.value)} />
+      <Filters>
       <label>Service<select value={filter.service} onChange={event => change('service', event.target.value)}><option value="">Tous</option>
         {data.services.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
       <label>Mode<select value={filter.method} onChange={event => change('method', event.target.value)}><option value="">Tous</option>
@@ -126,11 +137,15 @@ export function Finance({ data, payments, stamp, busy, write, correction }: {
         {Object.entries(paymentStatuses).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label>
       <label>Du<input type="date" value={filter.start} onChange={event => change('start', event.target.value)} /></label>
       <label>Au<input type="date" value={filter.end} onChange={event => change('end', event.target.value)} /></label>
-    </div>
-    <div className="business-list">
+      </Filters>
+    </div><h2>Historique des paiements</h2></>}
+    {!creating && <div className="business-list">
       {!items.length && <p>Aucun paiement pour ces critères.</p>}
-      {items.map(({ payment, client, group, subscription }) => <details key={payment.id}>
-        <summary><strong>{client?.full_name ?? payment.reference} · {money(payment.amount_xaf)}</strong><span>{paymentStatuses[payment.status]} · {payment.reference}</span></summary>
+      {items.map(({ payment, client, group, subscription }) => !detail ? <RecordLink key={payment.id} to={`paiement-${payment.reference}`}
+        name={client?.full_name ?? payment.reference} subtitle={`${group?.name ?? ''} · ${paymentMethods[payment.method]}`}
+        meta={doualaInput(payment.occurred_at).replace('T', ' · ')} value={money(payment.amount_xaf)} status={paymentStatuses[payment.status]}
+        tone={payment.status === 'pending' ? 'orange' : payment.status === 'refunded' ? 'red' : 'green'} />
+        : <article className="card" key={payment.id}><h2>{client?.full_name ?? payment.reference}</h2><small>{payment.reference} · {paymentStatuses[payment.status]}</small><p className="green">{money(payment.amount_xaf)}</p>
         <div className="business-detail">
           <p>{subscription?.reference} · {group?.name} · {paymentMethods[payment.method]} · {doualaInput(payment.occurred_at).replace('T', ' ')}</p>
           <p>Gestionnaire : {payment.actor_label}{payment.transaction_reference && ` · Transaction : ${payment.transaction_reference}`}</p>
@@ -141,13 +156,13 @@ export function Finance({ data, payments, stamp, busy, write, correction }: {
           {correction && correcting === payment.id && <CorrectFinancialDate kind="payment" id={payment.id}
             previous={payment.occurred_at} busy={busy} write={correction} close={() => setCorrecting(undefined)} />}
         </div>
-      </details>)}
-    </div>
+      </article>)}
+    </div>}
   </section>
 }
 
-export function Expenses({ expenses, periods, subscriptions, stamp, busy, write }: {
-  expenses: Expense[]; periods: Period[]; subscriptions: Subscription[]; stamp: string; busy: boolean; write: FinancialOperation; correction?: FinancialOperation
+export function Expenses({ expenses, periods, subscriptions, stamp, busy, write, creating }: {
+  expenses: Expense[]; periods: Period[]; subscriptions: Subscription[]; stamp: string; busy: boolean; write: FinancialOperation; creating: boolean
 }) {
   const save = useFinancialRequest(write)
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -156,12 +171,12 @@ export function Expenses({ expenses, periods, subscriptions, stamp, busy, write 
     const fields = new FormData(form)
     if (await save({ description: String(fields.get('description')).trim(), amount_xaf: Number(fields.get('amount')),
       occurred_at: doualaTimestamp(String(fields.get('occurred_at'))), period_id: fields.get('period') || null,
-    })) form.reset()
+    })) { form.reset(); location.hash = 'depenses' }
   }
 
   return <section id="depenses" className="panel business-panel">
-    <div className="business-heading"><h2>Dépenses et charges</h2></div>
-    <form className="business-form" onSubmit={submit}>
+    <h1>{creating ? 'Nouvelle dépense' : 'Dépenses'}</h1>
+    {creating ? <form className="business-form" onSubmit={submit}>
       <label>Libellé<input name="description" maxLength={240} required /></label>
       <label>Montant FCFA<input name="amount" type="number" min={1} max={999999999999} step={1} required /></label>
       <label>Date et heure (Douala)<input name="occurred_at" type="datetime-local" defaultValue={doualaInput(stamp)} required /></label>
@@ -171,14 +186,16 @@ export function Expenses({ expenses, periods, subscriptions, stamp, busy, write 
         </option>)}
       </select></label>
       <div className="business-actions"><button className="primary" disabled={busy}>Enregistrer la dépense</button></div>
-    </form>
+    </form> : <>
+    <a className="primary full" href="#nouvelle-depense"><ReferenceIcon name="plus" /> Nouvelle dépense</a>
+    <h2>Historique des dépenses</h2>
     <div className="business-list">
       {!expenses.length && <p>Aucune dépense enregistrée.</p>}
       {[...expenses].sort((a, b) => b.occurred_at.localeCompare(a.occurred_at)).map(item => <details key={item.id}>
         <summary><strong>{item.description} · {money(item.amount_xaf)}</strong><span>{doualaInput(item.occurred_at).replace('T', ' ')}</span></summary>
         <div className="business-detail"><p>{item.reference} · {item.period_id ? 'Coût de revient associé à la période' : 'Dépense générale'}</p></div>
       </details>)}
-    </div>
+    </div></>}
   </section>
 }
 

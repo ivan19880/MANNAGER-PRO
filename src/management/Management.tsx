@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { MenuRow, RecordLink } from '../Interface'
+import { ReferenceIcon } from '../ReferenceIcon'
+import { addDuration } from '../domain/subscription-dates'
+import { netAmount } from './finance'
 import { doualaDateTime } from '../domain/exact-times'
 import { Administration } from './Administration'
 import { Catalog } from './Catalog'
@@ -37,8 +41,8 @@ async function load(db: SupabaseClient, org: string, administrator: boolean) {
   return { clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, timeZone: settings.data.time_zone as string, quotedAt: Date.now() }
 }
 
-export function Management({ db, org, administrator, online, report }: {
-  db: SupabaseClient; org: string; administrator: boolean; online: boolean; report: (value: Overview | undefined) => void
+export function Management({ db, org, administrator, online, report, route }: {
+  db: SupabaseClient; org: string; administrator: boolean; online: boolean; route: string; report: (value: Overview | undefined) => void
 }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof load>>>()
   const [error, setError] = useState('')
@@ -57,7 +61,6 @@ export function Management({ db, org, administrator, online, report }: {
     if (data && online && clock > data.quotedAt) report(overview({ ...data, quotedAt: clock }, administrator))
   }, [data, online, clock, report, administrator])
   const locked = useRef(false)
-  const openedHash = useRef('')
 
   useEffect(() => {
     if (!online) return
@@ -77,27 +80,6 @@ export function Management({ db, org, administrator, online, report }: {
     })
     return () => { active = false }
   }, [db, org, online, reload, administrator, report])
-
-  useEffect(() => {
-    if (!data || !online) return
-    const openSubscription = () => {
-      const hash = window.location.hash
-      if (!/^#abonnement-SUB-[0-9]{6,}$/.test(hash)) {
-        openedHash.current = ''
-        return
-      }
-      if (openedHash.current === hash) return
-      const detail = document.getElementById(hash.slice(1))
-      if (detail instanceof HTMLDetailsElement) {
-        detail.open = true
-        detail.scrollIntoView({ block: 'start', inline: 'nearest' })
-        openedHash.current = hash
-      }
-    }
-    openSubscription()
-    window.addEventListener('hashchange', openSubscription)
-    return () => window.removeEventListener('hashchange', openSubscription)
-  }, [data, online])
 
   async function mutate(work: () => Promise<unknown>) {
     if (locked.current || !navigator.onLine) return false
@@ -123,6 +105,10 @@ export function Management({ db, org, administrator, online, report }: {
     }
   }
 
+  if (!administrator && ['corbeille', 'depenses', 'nouvelle-depense', 'statistiques', 'journal', 'sauvegardes', 'regles-rappels', 'modeles-whatsapp'].includes(route)) {
+    return <p className="card muted">Cette page est réservée au super administrateur.</p>
+  }
+  if ((!online || !data) && route === 'configuration') return null
   if (!online || !data) return <section className="panel business-panel" id="clients">
     <h2>Données métier</h2>
     <p role="status">{!online ? 'Données métier indisponibles hors ligne.' : error || 'Chargement des données métier…'}</p>
@@ -137,37 +123,93 @@ export function Management({ db, org, administrator, online, report }: {
   const correction: FinancialOperation | undefined = administrator
     ? (request, details) => financialWrite('correct_financial_date', request, details)
     : undefined
-  const today = doualaDateTime(Math.max(clock, data.quotedAt)).slice(0, 10)
+  const now = Math.max(clock, data.quotedAt)
+  const today = doualaDateTime(now).slice(0, 10)
   const stamp = new Date(data.quotedAt).toISOString()
 
-  return <div className="business-area" id="donnees-metier">
-    <div className="business-toolbar">
-      <p role="status">{notice}</p>
-      <button type="button" disabled={busy} onClick={() => { setNotice('Actualisation demandée.'); setReload(value => value + 1) }}>Actualiser</button>
-    </div>
-    <Clients {...data} administrator={administrator} busy={busy} save={saveClient} trash={customer => mutate(async () => {
+  const liveClients = data.clients.filter(client => !client.deleted_at && !client.archived_at)
+  const clientById = new Map(liveClients.map(client => [client.id, client]))
+  const contacts = new Set(data.contacts.map(contact => contact.subscription_id))
+  const contacted = new Set(data.subscriptions.filter(sub => contacts.has(sub.id)).map(sub => sub.client_id))
+  const month = today.slice(0, 7)
+  const newClients = new Set(liveClients.filter(client => doualaDateTime(client.created_at).startsWith(month)).map(client => client.id))
+  const dueLimit = addDuration(today, 7, 'day')
+  const bySubscription = new Map(data.subscriptions.map(item => [item.id, item]))
+  const openPeriods = data.periods.filter(period => {
+    const sub = bySubscription.get(period.subscription_id)
+    return sub && !sub.archived_at && sub.administrative_status === 'open'
+  })
+  const openIds = new Set(openPeriods.map(period => period.subscription_id))
+  const active = new Set(data.allPeriods.filter(period => openIds.has(period.subscription_id) &&
+    Date.parse(period.activation_at) <= now && Date.parse(period.expires_at) > now).map(period => period.subscription_id))
+  const due = new Set(openPeriods.filter(period => Date.parse(period.expires_at) > now &&
+    doualaDateTime(period.expires_at).slice(0,10) <= dueLimit).map(period => period.subscription_id))
+  const expired = new Set(openPeriods.filter(period => Date.parse(period.expires_at) <= now).map(period => period.subscription_id))
+  const toContact = new Set(data.subscriptions.filter(sub => (due.has(sub.id) || expired.has(sub.id)) && !contacts.has(sub.id)).map(sub => sub.client_id))
+  const archiveIds = new Set(data.subscriptions.filter(sub => sub.archived_at).map(sub => sub.id))
+  const renewalBalances = new Map<string, bigint>()
+  for (const payment of data.payments) renewalBalances.set(payment.period_id, (renewalBalances.get(payment.period_id) ?? 0n) + netAmount(payment))
+  const periodById = new Map(data.allPeriods.map(period => [period.id, period]))
+  const pendingRenewals = data.renewals.filter(renewal => {
+    const period = periodById.get(renewal.period_id)
+    return period && (renewalBalances.get(period.id) ?? 0n) < BigInt(period.final_price_xaf)
+  }).length
+  const clientSelection = ({ 'nouveaux-clients': newClients, 'clients-a-relancer': toContact, 'clients-contactes': contacted } as Record<string, Set<string>>)[route]
+  const subscriptionSelection = ({
+    'abonnements-actifs': active, 'echeances-proches': due, 'abonnements-expires': expired, 'abonnements-archives': archiveIds,
+  } as Record<string, Set<string>>)[route]
+  const [clientRoute, subscriptionRoute, paymentRoute] = [
+    route === 'tous-clients' || route === 'nouveau-client' || route === 'corbeille' || route.startsWith('client-IVN-') || route.startsWith('clients-') || route === 'nouveaux-clients',
+    route === 'tous-abonnements' || route === 'nouvel-abonnement' || route === 'echeances-proches' || route.startsWith('abonnements-') || route.startsWith('abonnement-SUB-'),
+    route === 'paiements' || route === 'nouveau-paiement' || route.startsWith('paiement-PAY-'),
+  ]
+  let screen
+  if (route === 'clients') screen = <ClientMenu clients={data.clients} count={liveClients.length} newCount={newClients.size}
+    contactCount={liveClients.filter(item => contacted.has(item.id)).length}
+    followupCount={[...toContact].filter(id => clientById.has(id)).length} administrator={administrator} />
+  else if (route === 'abonnements') screen = <><h1>Abonnements</h1>
+    <a className="primary full" href="#nouvel-abonnement"><ReferenceIcon name="plus" /> Nouvel abonnement</a>
+    <div className="stack">
+      <MenuRow to="tous-abonnements" icon="card" count={data.subscriptions.length}>Tous les abonnements</MenuRow>
+      <MenuRow to="abonnements-actifs" icon="card" count={active.size} tone="green">Abonnements actifs</MenuRow>
+      <MenuRow to="echeances-proches" icon="clock" count={due.size} tone="orange">Échéances proches</MenuRow>
+      <MenuRow to="abonnements-expires" icon="alert" count={expired.size} tone="red">Abonnements expirés</MenuRow>
+      <MenuRow to="renouvellements" icon="history" count={pendingRenewals}>Renouvellements</MenuRow>
+      <MenuRow to="historique-renouvellements" icon="history">Historique des renouvellements</MenuRow>
+      <MenuRow to="abonnements-archives" icon="history">Archives</MenuRow>
+    </div></>
+  else if (route === 'plus') screen = <PlusMenu administrator={administrator} />
+  else if (route === 'reglages') screen = <><h1>Réglages</h1><div className="stack">
+    {administrator && <MenuRow to="regles-rappels" icon="clock">Rappels automatiques</MenuRow>}
+    <MenuRow to="appareils-push" icon="bell">Notifications Push</MenuRow>
+    {administrator && <MenuRow to="modeles-whatsapp" icon="settings">Modèles WhatsApp</MenuRow>}
+    <div className="card muted">Fuseau horaire · {data.timeZone}</div>
+    <button className="outline" type="button" onClick={() => setReload(value => value + 1)}>Actualiser les données</button>
+  </div></>
+  return <>
+    {notice && <p className="status-message" role="status">{notice}</p>}
+    {screen}
+    {clientRoute && (route !== 'corbeille' || administrator) && <Clients key={route} route={route} selection={clientSelection} {...data} administrator={administrator} busy={busy} save={saveClient} trash={customer => mutate(async () => {
       const { error: problem } = await db.rpc('set_client_trash', {
         target_org: org, customer: customer.id, move_to_trash: !customer.deleted_at, expected_updated_at: customer.updated_at,
       })
       if (problem) throw problem
     })} archive={customer => mutate(() =>
-      saveRow(db, org, 'clients', { archived_at: customer.archived_at ? null : new Date().toISOString() }, customer))} />
-    <Subscriptions {...data} now={Math.max(clock, data.quotedAt)} onRenew={setRenewing} today={today} busy={busy} saveClient={saveClient} save={values => mutate(async () => {
+      saveRow(db, org, 'clients', { archived_at: customer.archived_at ? null : new Date().toISOString() }, customer))} />}
+    {subscriptionRoute && <Subscriptions key={route} route={route} selection={subscriptionSelection} {...data} now={now} onRenew={setRenewing} today={today} busy={busy} saveClient={saveClient} save={values => mutate(async () => {
       const { error: problem } = await db.rpc('save_subscription_at', { target_org: org, ...values })
       if (problem) throw problem
-    })} />
-    <div className="business-actions"><a href="#paiements">Paiements</a><a href="#renouvellements">Renouvellements</a>
-      {administrator && <a href="#depenses">Dépenses</a>}</div>
-    <Finance data={{ ...data, periods: data.allPeriods }} payments={data.payments} stamp={stamp} busy={busy} write={(request, details) => financialWrite('record_payment', request, details)} correction={correction} />
-    <Renewals {...data} administrator={administrator} current={data.periods} periods={data.allPeriods}
-      selected={renewing} onSelect={setRenewing} today={today} stamp={stamp} busy={busy} write={(request, details) => financialWrite('renew_subscription', request, details)} correction={correction} />
-    {administrator && <Expenses {...data} periods={data.allPeriods} stamp={stamp} busy={busy} write={(request, details) => financialWrite('record_expense', request, details)} />}
-    <PushSettings db={db} org={org} />
-    <Reminders {...data} now={data.quotedAt} busy={busy} mark={(id, archive) => mutate(async () => {
+    })} />}
+    {paymentRoute && <Finance key={route} route={route} data={{ ...data, periods: data.allPeriods }} payments={data.payments} stamp={stamp} busy={busy} write={(request, details) => financialWrite('record_payment', request, details)} correction={correction} />}
+    {(route === 'renouvellements' || route === 'historique-renouvellements') && <Renewals key={route} historyOnly={route === 'historique-renouvellements'} {...data} administrator={administrator} current={data.periods} periods={data.allPeriods}
+      selected={renewing} onSelect={setRenewing} today={today} stamp={stamp} busy={busy} write={(request, details) => financialWrite('renew_subscription', request, details)} correction={correction} />}
+    {(route === 'depenses' || route === 'nouvelle-depense') && administrator && <Expenses key={route} creating={route === 'nouvelle-depense'} {...data} periods={data.allPeriods} stamp={stamp} busy={busy} write={(request, details) => financialWrite('record_expense', request, details)} />}
+    {route === 'appareils-push' && <PushSettings db={db} org={org} />}
+    {route === 'notifications' && <Reminders {...data} now={data.quotedAt} busy={busy} mark={(id, archive) => mutate(async () => {
       const { error: problem } = await db.rpc('update_notification_receipts', { target_org: org, target_notification: id, archive })
       if (problem) throw problem
-    })} />
-    {administrator && <ReminderSettings {...data} busy={busy}
+    })} />}
+    {route === 'regles-rappels' && administrator && <ReminderSettings {...data} busy={busy}
       saveRule={(values, existing) => mutate(() => saveRow(db, org, 'reminder_rules', values, existing))}
       saveOverride={(values, existing) => mutate(async () => {
         const result = existing
@@ -185,15 +227,58 @@ export function Management({ db, org, administrator, online, report }: {
         const { error: problem } = await db.from('settings').update({ time_zone: timeZone }).eq('organization_id', org)
         if (problem) throw problem
       })} />}
-    <div className="business-actions"><a href="#whatsapp">WhatsApp</a><a href="#calendrier">Calendrier</a>
-      {administrator && <a href="#statistiques">Statistiques</a>}</div>
-    <Messages data={data} templates={data.templates} contacts={data.contacts} administrator={administrator} busy={busy}
+    {(route === 'whatsapp' || (route === 'modeles-whatsapp' && administrator)) && <Messages key={route} templatesOnly={route === 'modeles-whatsapp'} data={data} templates={data.templates} contacts={data.contacts} administrator={administrator} busy={busy}
       update={(template, body) => mutate(() => saveRow(db, org, 'message_templates', { body }, template))}
-      contact={(subscription, kind) => mutate(() => saveRow(db, org, 'contact_logs', { subscription_id: subscription, kind }))} />
-    <Calendar data={data} />
-    {administrator && <Statistics data={data} payments={data.payments} expenses={data.expenses} />}
-    {administrator && <Administration db={db} org={org} {...data} refreshed={() => setReload(value => value + 1)} />}
-    <Catalog {...data} administrator={administrator} busy={busy}
-      save={(table, values, entry) => mutate(() => saveRow(db, org, table, values, entry))} />
-  </div>
+      contact={(subscription, kind) => mutate(() => saveRow(db, org, 'contact_logs', { subscription_id: subscription, kind }))} />}
+    {(route === 'calendrier' || route.startsWith('cal-')) && <Calendar key={route} data={data} selected={route.startsWith('cal-') ? route.slice(4) : undefined} />}
+    {route === 'statistiques' && administrator && <Statistics data={data} payments={data.payments} expenses={data.expenses} />}
+    {(route === 'journal' || route === 'sauvegardes') && administrator && <Administration key={route} view={route} db={db} org={org} {...data} refreshed={() => setReload(value => value + 1)} />}
+    {(route === 'catalogue' || route === 'promotions') && <Catalog key={route} promotionsOnly={route === 'promotions'} {...data} administrator={administrator} busy={busy}
+      save={(table, values, entry) => mutate(() => saveRow(db, org, table, values, entry))} />}
+  </>
+}
+
+function ClientMenu({ clients, count, newCount, followupCount, contactCount, administrator }: {
+  clients: Client[]; count: number; newCount: number; followupCount: number; contactCount: number; administrator: boolean
+}) {
+  const [search, setSearch] = useState('')
+  const query = search.trim().toLocaleLowerCase('fr')
+  const results = clients.filter(client => !client.deleted_at && [client.full_name, client.reference, client.phone_normalized]
+    .some(value => value.toLocaleLowerCase('fr').includes(query)))
+  return <><h1>Clients</h1>
+    <a className="primary full" href="#nouveau-client"><ReferenceIcon name="users" /> Nouveau client</a>
+    <input className="full-search" type="search" aria-label="Rechercher un client" placeholder="Rechercher un client…" value={search} onChange={event => setSearch(event.target.value)} />
+    {query ? <div className="stack menu-group">{results.length ? results.map(client => <RecordLink key={client.id}
+      to={`client-${client.reference}`} name={client.full_name} subtitle={client.reference} meta={client.phone_normalized} />)
+      : <p className="card muted">Aucun client pour ces critères.</p>}</div>
+      : <div className="stack menu-group">
+        <MenuRow to="tous-clients" icon="users" count={count}>Tous les clients</MenuRow>
+        <MenuRow to="nouveaux-clients" icon="plus" count={newCount}>Nouveaux clients</MenuRow>
+        <MenuRow to="clients-a-relancer" icon="clock" count={followupCount}>Clients à relancer</MenuRow>
+        <MenuRow to="clients-contactes" icon="users" count={contactCount}>Clients contactés</MenuRow>
+        <MenuRow to="clients-archives" icon="history" count={clients.filter(item => item.archived_at && !item.deleted_at).length}>Clients archivés</MenuRow>
+        {administrator && <MenuRow to="corbeille" icon="history" count={clients.filter(item => item.deleted_at).length}>Corbeille</MenuRow>}
+      </div>}
+  </>
+}
+
+function PlusMenu({ administrator }: { administrator: boolean }) {
+  return <><h1>Plus</h1>
+    <p className="eyebrow">Gestion commerciale</p>
+    <div className="stack">
+      <MenuRow to="catalogue" icon="layers">Catalogue</MenuRow>
+      <MenuRow to="promotions" icon="tag">Promotions</MenuRow>
+      {administrator && <MenuRow to="depenses" icon="receipt">Dépenses</MenuRow>}
+      <MenuRow to="calendrier" icon="calendar">Calendrier</MenuRow>
+      {administrator && <MenuRow to="statistiques" icon="chart">Statistiques</MenuRow>}
+      <MenuRow to="whatsapp" icon="users">Messages WhatsApp</MenuRow>
+    </div>
+    <p className="eyebrow menu-group">Administration</p>
+    <div className="stack">
+      {administrator && <><MenuRow to="journal" icon="history">Journal d’activité</MenuRow>
+        <MenuRow to="sauvegardes" icon="database">Sauvegardes</MenuRow></>}
+      <MenuRow to="reglages" icon="settings">Réglages</MenuRow>
+      <MenuRow to="configuration" icon="shield">Sécurité du compte</MenuRow>
+    </div>
+  </>
 }

@@ -14,8 +14,8 @@ type RenewalData = {
   today: string; stamp: string; administrator: boolean; busy: boolean
 }
 
-export function Renewals({ renewals, selected, onSelect, write, correction, ...data }: RenewalData & {
-  renewals: Renewal[]; selected: string | null; onSelect: (id: string | null) => void; write: FinancialOperation; correction?: FinancialOperation
+export function Renewals({ renewals, selected, onSelect, write, correction, historyOnly, ...data }: RenewalData & {
+  renewals: Renewal[]; selected: string | null; onSelect: (id: string | null) => void; write: FinancialOperation; correction?: FinancialOperation; historyOnly: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [filter, setFilter] = useState(false)
@@ -33,15 +33,15 @@ export function Renewals({ renewals, selected, onSelect, write, correction, ...d
   }).sort((a, b) => b.item.renewed_at.localeCompare(a.item.renewed_at))
 
   return <section id="renouvellements" className="panel business-panel">
-    <div className="business-heading"><h2>Renouvellements <span>{renewals.length}</span></h2>
-      <button className="primary" type="button" onClick={() => setOpen(true)}>Nouveau renouvellement</button></div>
-    {(open || selected) && <div className="business-filters"><label>Abonnement à renouveler
+    <div className="business-heading"><h1>{historyOnly ? 'Historique des renouvellements' : 'Renouvellements'}</h1>
+      {!historyOnly && <button className="primary full" type="button" onClick={() => setOpen(true)}>Nouveau renouvellement</button>}</div>
+    {!historyOnly && (open || selected) && <div className="business-filters"><label>Abonnement à renouveler
       <select name="renewal_subscription" value={selected ?? ''} onChange={event => onSelect(event.target.value || null)}>
         <option value="">Choisir un abonnement</option>{data.subscriptions.filter(item => item.administrative_status !== 'cancelled' && !item.archived_at)
           .map(item => <option key={item.id} value={item.id}>{item.reference} · {data.clients.find(customer => customer.id === item.client_id)?.full_name}</option>)}
       </select>
     </label></div>}
-    {selectedSubscription && previous && <RenewalForm key={previous.id} {...data} subscription={selectedSubscription} prior={previous}
+    {!historyOnly && selectedSubscription && previous && <RenewalForm key={previous.id} {...data} subscription={selectedSubscription} prior={previous}
       write={write} close={() => { setOpen(false); onSelect(null) }} />}
     <label className="business-check"><input type="checkbox" checked={filter} onChange={event => setFilter(event.target.checked)} /> Avec solde en attente ({history.filter(row => row.unpaid).length})</label>
     <div className="business-list">
