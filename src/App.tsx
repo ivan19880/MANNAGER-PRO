@@ -232,7 +232,7 @@ function LiquidNavigation({ route }: { route: string }) {
   </nav>
 }
 
-export function App({ account, management }: { account?: ReactNode; management?: (online: boolean, report: (value: Overview | undefined) => void, route: string) => ReactNode }) {
+export function App({ account, accountSummary, accountActions, management }: { account?: ReactNode; accountSummary?: ReactNode; accountActions?: ReactNode; management?: (online: boolean, report: (value: Overview | undefined) => void, route: string) => ReactNode }) {
   const online = useSyncExternalStore(subscribeToNetwork, () => navigator.onLine)
   const route = useSyncExternalStore(subscribeToRoute, currentRoute)
   const [summary, report] = useState<Overview>()
@@ -253,7 +253,9 @@ export function App({ account, management }: { account?: ReactNode; management?:
       {!online && <p className="offline-note">Vous êtes hors ligne.</p>}
       {route === 'accueil' && <Dashboard summary={current} />}
       {route === 'configuration' && <><h1>Sécurité du compte</h1><div className="card">{account ?? <p>Connexion à Supabase requise.</p>}</div></>}
+      {route === 'compte' && <><h1>Compte</h1>{accountSummary}</>}
       {management?.(online, report, route)}
+      {route === 'compte' && accountActions}
       {!management && route !== 'accueil' && route !== 'configuration' && <p className="card muted">Connexion à Supabase requise.</p>}
     </main>
     <LiquidNavigation route={route} />

@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { ShieldCheck } from 'lucide-react'
 import { App, AppHeader } from '../App'
+import { ReferenceIcon } from '../ReferenceIcon'
 import { UpdatePrompt } from '../push/UpdatePrompt'
 import { browserSubscription } from '../push/PushSettings'
 import { unsubscribeCurrentBrowser } from '../push/pwa'
@@ -273,6 +274,8 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
   const [retry, setRetry] = useState(0)
   const [inviteToken, setInviteToken] = useState(invitationToken)
   const [redeeming, setRedeeming] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
+  const logoutLock = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -340,6 +343,9 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
   }, [session, client, retry, inviteToken])
 
   async function signOut() {
+    if (logoutLock.current) return
+    logoutLock.current = true
+    setSigningOut(true)
     setMessage('')
     try {
       if (verified?.organization) {
@@ -357,8 +363,12 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
       setRecovery(false)
       setVerified(undefined)
       setSession(null)
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + '#accueil')
     } catch {
       setMessage('Déconnexion impossible. Vérifiez la connexion et réessayez.')
+    } finally {
+      logoutLock.current = false
+      setSigningOut(false)
     }
   }
 
@@ -378,7 +388,7 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
   const authorization = verified && session && (verified.token === session.access_token ||
     (verified.access === 'allowed' && Boolean(identity) && verified.identity === identity)) ? verified : undefined
   const { access = 'checking', role, organization, mfaConfigured, platformOwner } = authorization ?? {}
-  const logout = <button className="text-button" onClick={() => void signOut()}>Se déconnecter</button>
+  const logout = <button type="button" className="text-button" disabled={signingOut} onClick={() => void signOut()}>{signingOut ? 'Déconnexion…' : 'Se déconnecter'}</button>
   if (session === undefined || recoveryPending) return <AuthPanel title="Vérification de la session"><p role="status">Chargement…</p></AuthPanel>
   if (inviteToken) return <AuthPanel title="Invitation administrateur">
     <p>{session ? 'Déconnectez le compte actuel avant d’accepter cette invitation.' : 'Acceptez uniquement une invitation reçue directement du propriétaire.'}</p>
@@ -408,7 +418,7 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
   if (recovery) return <AuthPanel title="Choisir un nouveau mot de passe"><PasswordForm client={client} recovery onSaved={() => void signOut()} />{logout}<p role="status">{message}</p></AuthPanel>
 
   return (
-    <App key={organization + ':' + session.user.id} management={(online, report, route) => <Suspense fallback={<p role="status">Chargement des données métier…</p>}><Management key={organization} db={client} org={organization} administrator={role === 'super_admin'} platformOwner={platformOwner} online={online} report={report} route={route} /></Suspense>} account={
+    <App key={organization + ':' + session.user.id} accountSummary={<div className="card account-overview"><span className="account-avatar"><ReferenceIcon name="user" /></span><div className="grow"><strong>{platformOwner ? 'Propriétaire de la plateforme' : role === 'super_admin' ? 'Administrateur indépendant' : 'Gestionnaire'}</strong><small>{session.user.email}</small></div></div>} accountActions={<div className="account-logout-section"><button type="button" className="menu-row account-logout" disabled={signingOut} onClick={() => void signOut()}><ReferenceIcon name="logout" /><span className="grow">{signingOut ? 'Déconnexion…' : 'Se déconnecter'}</span></button>{message && <p role="status" className="red">{message}</p>}</div>} management={(online, report, route) => <Suspense fallback={<p role="status">Chargement des données métier…</p>}><Management key={organization} db={client} org={organization} administrator={role === 'super_admin'} platformOwner={platformOwner} online={online} report={report} route={route} /></Suspense>} account={
       <div className="account-section">
         <p>{platformOwner ? 'Propriétaire de la plateforme' : role === 'super_admin' ? 'Administrateur indépendant' : 'Gestionnaire'} · {session.user.email}</p>
         <details><summary>Mot de passe et sécurité</summary>

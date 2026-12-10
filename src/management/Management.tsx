@@ -111,6 +111,7 @@ export function Management({ db, org, administrator, platformOwner = false, onli
     }
   }
 
+  if (route === 'compte') return <AccountMenu administrator={administrator} platformOwner={platformOwner} />
   if (route === 'administrateurs') return platformOwner && online ? <IndependentAdmins db={db} /> : <p className="card muted">Accès réservé au propriétaire connecté.</p>
   if (!administrator && ['corbeille', 'depenses', 'nouvelle-depense', 'statistiques', 'journal', 'sauvegardes', 'regles-rappels', 'modeles-whatsapp'].includes(route)) {
     return <p className="card muted">Cette page est réservée au super administrateur.</p>
@@ -202,7 +203,6 @@ export function Management({ db, org, administrator, platformOwner = false, onli
       <MenuRow to="historique-renouvellements" icon="history">Historique des renouvellements</MenuRow>
       <MenuRow to="abonnements-archives" icon="history">Archives</MenuRow>
     </div></>
-  else if (route === 'plus') screen = <PlusMenu administrator={administrator} platformOwner={platformOwner} />
   else if (route === 'reglages') screen = <><h1>Réglages</h1><div className="stack">
     {administrator && <MenuRow to="regles-rappels" icon="clock">Rappels automatiques</MenuRow>}
     <MenuRow to="autorisations" icon="shield">Autorisations</MenuRow>
@@ -288,8 +288,8 @@ function ClientMenu({ clients, count, newCount, followupCount, contactCount, adm
   </>
 }
 
-function PlusMenu({ administrator, platformOwner }: { administrator: boolean; platformOwner: boolean }) {
-  return <><h1>Plus</h1>
+function AccountMenu({ administrator, platformOwner }: { administrator: boolean; platformOwner: boolean }) {
+  return <>
     <p className="eyebrow">Gestion commerciale</p>
     <div className="stack">
       <MenuRow to="catalogue" icon="layers">Catalogue</MenuRow>

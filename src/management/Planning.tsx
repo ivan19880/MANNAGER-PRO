@@ -135,7 +135,7 @@ function ContactComposer({ data, templates, contacts, busy, contact, scope }: {
   const complete = !result.missing.length || (edited !== null && edited.trim() !== result.text)
   const phone = customer?.whatsapp_normalized ?? customer?.phone_normalized
   const url = ready && body.trim() && !unresolved && complete && phone ? whatsappUrl(phone,body) : undefined
-  const close = scope?.clientReference ? '#client-'+scope.clientReference : scope?.subscriptionReference ? '#abonnement-'+scope.subscriptionReference : '#plus'
+  const close = scope?.clientReference ? '#client-'+scope.clientReference : scope?.subscriptionReference ? '#abonnement-'+scope.subscriptionReference : '#compte'
   function resetDraft() { setEdited(null); setCopyFeedback('') }
   function selectSubscription(value: string) { setId(value); resetDraft() }
   return <section id="whatsapp" className="panel business-panel whatsapp-composer">

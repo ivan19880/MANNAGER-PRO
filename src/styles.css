@@ -362,3 +362,13 @@ details > .business-detail { padding: 8px 13px 13px; }
 .whatsapp-variables { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 8px; }
 .whatsapp-variables button { min-block-size: 34px; font-size: 12px; }
 .whatsapp-editor pre { white-space: pre-wrap; }
+
+/* Account uses the existing menu rows and the established dark theme. */
+.account-overview { display:flex; align-items:center; gap:12px; margin-block-end:18px; }
+.account-avatar { display:grid; place-items:center; inline-size:44px; block-size:44px; flex:none; border-radius:50%; background:#203451; color:var(--blue); }
+.account-avatar .reference-icon { inline-size:24px; block-size:24px; }
+.account-overview small { overflow-wrap:anywhere; }
+.account-logout-section { margin-block-start:8px; }
+.account-logout.menu-row { inline-size:100%; text-align:start; color:var(--red); border:1px solid rgba(248,113,113,.22); }
+.account-logout.menu-row > .reference-icon:first-child { color:var(--red); }
+.account-logout-section p { margin-block-start:8px; }

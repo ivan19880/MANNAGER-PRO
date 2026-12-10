@@ -5,7 +5,7 @@ export const tabs = [
   { id: 'clients', label: 'Clients', icon: 'users' },
   { id: 'abonnements', label: 'Abonnements', icon: 'card' },
   { id: 'paiements', label: 'Paiements', icon: 'wallet' },
-  { id: 'plus', label: 'Plus', icon: 'menu' },
+  { id: 'compte', label: 'Compte', icon: 'user' },
 ] as const
 
 const parents: Record<string, string> = {
@@ -16,12 +16,13 @@ const parents: Record<string, string> = {
   'echeances-proches': 'abonnements', 'abonnements-expires': 'abonnements', 'abonnements-archives': 'abonnements',
   'nouvel-abonnement': 'abonnements', renouvellements: 'abonnements', 'historique-renouvellements': 'abonnements',
   'nouveau-paiement': 'paiements',
-  catalogue: 'plus', promotions: 'plus', depenses: 'plus', 'nouvelle-depense': 'depenses', calendrier: 'plus', statistiques: 'plus',
-  journal: 'plus', sauvegardes: 'plus', administrateurs: 'plus', reglages: 'plus', configuration: 'plus', whatsapp: 'plus',
+  catalogue: 'compte', promotions: 'compte', depenses: 'compte', 'nouvelle-depense': 'depenses', calendrier: 'compte', statistiques: 'compte',
+  journal: 'compte', sauvegardes: 'compte', administrateurs: 'compte', reglages: 'compte', configuration: 'compte', whatsapp: 'compte',
   autorisations: 'reglages', 'appareils-push': 'reglages', 'regles-rappels': 'reglages', 'modeles-whatsapp': 'reglages',
 }
 
 const aliases: Record<string, string> = {
+  plus: 'compte',
   'tableau-de-bord': 'accueil', 'donnees-metier': 'clients', rappels: 'notifications', administration: 'journal',
 }
 
@@ -46,6 +47,7 @@ export function parentRoute(route: string) {
 }
 
 export function activeTab(route: string): string {
+  if (route === 'plus') return 'compte'
   const parent = parentRoute(route)
   return parent ? activeTab(parent) : route
 }

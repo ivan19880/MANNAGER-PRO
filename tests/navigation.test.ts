@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { activeTabIndex, tabs, swipePosition, swipeTabIndex, isHorizontalSwipe, tabGeometry, tabWidths, dragTabPosition, dragTabTarget, swipeIntent, releaseTab } from '../src/navigation.ts'
+import { activeTabIndex, activeTab, parentRoute, tabs, swipePosition, swipeTabIndex, isHorizontalSwipe, tabGeometry, tabWidths, dragTabPosition, dragTabTarget, swipeIntent, releaseTab } from '../src/navigation.ts'
 
 test('la capsule suit les cinq onglets principaux et leurs pages imbriquées', () => {
   tabs.forEach((tab,index) => assert.equal(activeTabIndex(tab.id), index))
@@ -54,4 +54,14 @@ test('gestes courts iPhone : glissement horizontal, pas de changement lors d’u
   assert.equal(releaseTab(0,-50,360),0)
   assert.equal(releaseTab(4,50,360),4)
   assert.equal(releaseTab(0,140,360),2)
+})
+
+test('Compte remplace Plus tout en préservant les routes et la navigation des réglages', () => {
+  assert.deepEqual(tabs[4], { id: 'compte', label: 'Compte', icon: 'user' })
+  assert.equal(activeTab('plus'), 'compte')
+  assert.equal(activeTabIndex('compte'), 4)
+  for (const route of ['configuration','catalogue','promotions','calendrier','reglages','modeles-whatsapp','administrateurs','whatsapp','sauvegardes']) assert.equal(activeTabIndex(route),4)
+  assert.equal(parentRoute('configuration'),'compte')
+  assert.equal(parentRoute('compte'),undefined)
+  assert.equal(tabs[releaseTab(3,30,360)]?.id,'compte')
 })
