@@ -389,3 +389,11 @@ details > .business-detail { padding: 8px 13px 13px; }
 .passkey-settings { padding:10px; }
 .passkey-entry { padding:12px; border:1px solid var(--border); border-radius:12px; }
 .passkey-entry .text-button { display:flex; align-items:center; gap:6px; }
+
+/* Optional device-level privacy lock, separate from Supabase authorization. */
+.app-lock-panel { display:grid; gap:14px; text-align:center; }
+.app-lock-panel h1,.app-lock-panel p { margin:0; }
+.app-lock-panel .text-button { text-align:center; min-height:44px; }
+.app-lock-symbol { display:grid; place-items:center; color:var(--blue); width:100px; height:100px; margin:12px auto; border-radius:26px; background:rgba(96,165,250,.09); }
+.app-lock-status { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.account-lock-action.menu-row { width:100%; margin-bottom:8px; text-align:start; color:var(--blue); }

@@ -14,6 +14,8 @@ export function accessKeys(value: unknown): AccessKey[] {
 
 export function passkeyErrorMessage(error: unknown): string {
   const details = error && typeof error === 'object' ? error as { code?: string; name?: string; status?: number } : {}
+  if (details.code === 'app_lock_wrong_account') return 'Cette clé appartient à un autre compte. Sélectionnez la clé de votre compte actuel.'
+  if (details.name === 'SecurityError' || details.code === 'ERROR_INVALID_DOMAIN' || details.code === 'ERROR_INVALID_RP_ID') return 'Le domaine de la clé d’accès ne correspond pas à celui de l’application. Vérifiez la configuration Passkeys.'
   if (details.code === 'passkey_disabled') return 'Les clés d’accès ne sont pas encore activées dans Supabase. Utilisez votre mot de passe.'
   if (details.status === 429) return 'Trop de tentatives. Réessayez plus tard.'
   if (details.code === 'webauthn_credential_exists') return 'Cette clé d’accès est déjà enregistrée.'
