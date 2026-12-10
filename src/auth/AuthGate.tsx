@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import { ShieldCheck } from 'lucide-react'
+import { ShieldCheck, ScanFace } from 'lucide-react'
+import { PasskeySettings, supportsPasskeys } from './PasskeySettings'
+import { passkeyErrorMessage } from './passkeys'
 import { App, AppHeader } from '../App'
 import { ReferenceIcon } from '../ReferenceIcon'
 import { UpdatePrompt } from '../push/UpdatePrompt'
@@ -35,9 +37,26 @@ function Credentials({ client, initialMessage }: { client: SupabaseClient; initi
   const [reset, setReset] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(initialMessage)
+  const operation = useRef(false)
+  const [passkeyBusy, setPasskeyBusy] = useState(false)
+
+  async function signInWithPasskey() {
+    if (operation.current || !supportsPasskeys()) return
+    operation.current = true
+    setPasskeyBusy(true)
+    setMessage('')
+    try {
+      const { error } = await client.auth.signInWithPasskey()
+      if (error) setMessage(passkeyErrorMessage(error))
+      // All sessions still pass through the existing MFA and membership gate.
+    } catch (error) { setMessage(passkeyErrorMessage(error)) }
+    finally { operation.current = false; setPasskeyBusy(false) }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (operation.current) return
+    operation.current = true
     setBusy(true)
     setMessage('')
     const fields = new FormData(event.currentTarget)
@@ -57,6 +76,7 @@ function Credentials({ client, initialMessage }: { client: SupabaseClient; initi
     } catch {
       setMessage('Le service de connexion est indisponible. Réessayez.')
     } finally {
+      operation.current = false
       setBusy(false)
     }
   }
@@ -66,10 +86,17 @@ function Credentials({ client, initialMessage }: { client: SupabaseClient; initi
       <form className="auth-form" onSubmit={submit}>
         <label>Adresse e-mail<input name="email" type="email" autoComplete="username" required /></label>
         {!reset && <label>Mot de passe<input name="password" type="password" autoComplete="current-password" required /></label>}
-        <button disabled={busy}>{busy ? 'Veuillez patienter…' : reset ? 'Envoyer le lien' : 'Se connecter'}</button>
+        <button disabled={busy || passkeyBusy}>{busy ? 'Veuillez patienter…' : reset ? 'Envoyer le lien' : 'Se connecter'}</button>
       </form>
+      {!reset && supportsPasskeys() && <div className="passkey-login">
+        <div className="passkey-separator"><span>ou</span></div>
+        <button type="button" className="passkey-button" disabled={busy || passkeyBusy} onClick={() => void signInWithPasskey()}>
+          <ScanFace size={21} aria-hidden="true" />{passkeyBusy ? 'Vérification en cours…' : 'Se connecter avec Face ID / clé d’accès'}
+        </button>
+        <small>Face ID, Touch ID, le code de l’appareil ou une clé d’accès compatible. La double authentification reste requise selon les règles du compte.</small>
+      </div>}
       <p role="status">{message}</p>
-      <button className="text-button" disabled={busy} onClick={() => { setReset(!reset); setMessage('') }}>
+      <button className="text-button" disabled={busy || passkeyBusy} onClick={() => { setReset(!reset); setMessage('') }}>
         {reset ? 'Retour à la connexion' : 'Mot de passe oublié'}
       </button>
     </AuthPanel>
@@ -427,6 +454,7 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
             ? <p>Double authentification activée.</p>
             : <FactorForm client={client} enroll onVerified={() => setRetry(n => n + 1)} />}
         </details>
+        <PasskeySettings key={session.user.id} client={client} userId={session.user.id} />
         {logout}
         <p role="status">{message}</p>
       </div>

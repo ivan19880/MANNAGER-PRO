@@ -379,3 +379,13 @@ details > .business-detail { padding: 8px 13px 13px; }
 .account-logout.menu-row { inline-size:100%; text-align:start; color:var(--red); border:1px solid rgba(248,113,113,.22); }
 .account-logout.menu-row > .reference-icon:first-child { color:var(--red); }
 .account-logout-section p { margin-block-start:8px; }
+
+.passkey-login,.passkey-settings,.passkey-entry { display:grid; gap:10px; }
+.passkey-login { margin-block:16px 8px; }
+.passkey-separator { display:flex; gap:10px; align-items:center; color:var(--muted); font-size:12px; }
+.passkey-separator::before,.passkey-separator::after { content:''; flex:1; border-block-start:1px solid var(--border); }
+.passkey-button { display:flex; align-items:center; justify-content:center; gap:9px; width:100%; min-height:48px; padding:10px; border:1px solid rgba(96,165,250,.45); border-radius:12px; background:rgba(96,165,250,.10); color:var(--blue); text-align:center; }
+.passkey-button:disabled { opacity:.5; }
+.passkey-settings { padding:10px; }
+.passkey-entry { padding:12px; border:1px solid var(--border); border-radius:12px; }
+.passkey-entry .text-button { display:flex; align-items:center; gap:6px; }

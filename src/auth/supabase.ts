@@ -19,6 +19,7 @@ export const supabase = url && key
       },
     },
     auth: {
+      experimental: { passkey: true },
       flowType: 'pkce',
       detectSessionInUrl: false,
       storageKey: 'ivanovich-supabase-auth',
