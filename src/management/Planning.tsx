@@ -1,3 +1,4 @@
+import { sortClients } from './client-order'
 import { doualaDateTime } from '../domain/exact-times'
 import { useRef, useState } from 'react'
 import { Bell, CalendarX, CheckCircle, RefreshCw, MessageCircle, Copy, X } from 'lucide-react'
@@ -86,7 +87,7 @@ function TemplateSettings({ data, templates, busy, update, saveSignature }: {
       <button type="button" disabled={busy} onClick={async () => { if (await saveSignature(null)) setSignature(data.company) }}>Signature par défaut</button></div>
     </form>
     <div className="business-form"><h2>Informations de prévisualisation</h2><small>Choisissez un client réel, sans envoyer de message.</small>
-      <label>Client<select value={clientId} onChange={event => { setClientId(event.target.value); setSubId('') }}><option value="">Choisir un client</option>{clients.map(item => <option key={item.id} value={item.id}>{item.full_name}</option>)}</select></label>
+      <label>Client<select value={clientId} onChange={event => { setClientId(event.target.value); setSubId('') }}><option value="">Choisir un client</option>{sortClients(clients).map(item => <option key={item.id} value={item.id}>{item.reference} · {item.full_name}</option>)}</select></label>
       <label>Abonnement<select value={subId} disabled={!customer} onChange={event => setSubId(event.target.value)}><option value="">Choisir un abonnement</option>{subscriptions.map(item => <option key={item.id} value={item.id}>{data.groups.find(g => g.id === item.group_id)?.name ?? item.reference} · {item.reference}</option>)}</select></label></div>
     {Object.keys(messageKinds).map(value => { const kind = value as MessageKind, template = templates.find(item => item.kind === kind)
       return <TemplateEditor key={kind + (template?.updated_at ?? '')} {...{kind,template,data,customer,subscription,signature,busy,update}} /> })}

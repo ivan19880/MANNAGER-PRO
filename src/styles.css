@@ -464,3 +464,9 @@ html[data-ivn-keyboard] .operation-toast { inset-block-end: calc(84px + var(--iv
 .workspace:not(.auth-workspace) > .content-scroll .operation-toast p {
   margin: 0;
 }
+
+.client-selection { display:grid; gap:12px; }
+.client-search-field { display:flex; align-items:center; position:relative; }
+.client-search-field > svg { position:absolute; inset-inline-start:12px; color:var(--blue); pointer-events:none; }
+.client-search-field > input { padding-inline-start:38px; }
+.client-selection small { margin:0 0 4px; }

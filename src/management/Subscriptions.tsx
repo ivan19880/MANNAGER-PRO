@@ -1,3 +1,5 @@
+import { matchesClient, sortClients } from './client-order'
+import { Search } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Client, Group, Period, Plan, Promotion, Service, Subscription } from './data'
@@ -96,6 +98,12 @@ export function Subscriptions({ subscriptions, periods, save, saveClient, onRene
 function SubscriptionForm({ clients, groups, services, plans, promotions, today, quotedAt, busy, existing, period, save, close, chosenClient }: Data & {
   existing?: Subscription; period?: Period; chosenClient?: string; save: SaveSubscription; close: () => void
 }) {
+  const [clientSearch, setClientSearch] = useState('')
+  const [customer, setCustomer] = useState(chosenClient ?? '')
+  const eligibleClients = sortClients(clients.filter(item => !item.archived_at && !item.deleted_at && !item.erased_at))
+  const matchingClients = eligibleClients.filter(item => matchesClient(item, clientSearch))
+  const customerOptions = eligibleClients.filter(item => item.id === customer || matchesClient(item, clientSearch))
+  const selectedCustomer = eligibleClients.some(item => item.id === customer) ? customer : ''
   const [group, setGroup] = useState(existing?.group_id ?? '')
   const [plan, setPlan] = useState(period?.plan_id ?? '')
   const [quantity, setQuantity] = useState(period?.duration_quantity ?? 1)
@@ -128,7 +136,13 @@ function SubscriptionForm({ clients, groups, services, plans, promotions, today,
 
   return <form className="business-form" onSubmit={submit}>
     {!existing ? <>
-      <label>Client<select name="customer" required defaultValue={chosenClient ?? ''}><option value="" disabled>Choisir un client</option>{clients.filter(item => !item.archived_at && !item.deleted_at).map(item => <option value={item.id} key={item.id}>{item.full_name} · {item.reference}</option>)}</select></label>
+      <div className="client-selection">
+        <label>Rechercher un client
+          <span className="client-search-field"><Search size={18} aria-hidden="true" /><input type="search" value={clientSearch} onChange={event => setClientSearch(event.target.value)} placeholder="Nom ou numéro IVN…" autoComplete="off" /></span>
+        </label>
+        <label>Client<select name="customer" required value={selectedCustomer} onChange={event => setCustomer(event.target.value)}><option value="" disabled>Choisir un client</option>{customerOptions.map(item => <option value={item.id} key={item.id}>{item.reference} · {item.full_name}</option>)}</select></label>
+        {clientSearch.trim() && <small>{matchingClients.length ? `${matchingClients.length} client(s) trouvé(s)` : 'Aucun client trouvé.'}</small>}
+      </div>
       <label>Service et sous-groupe<select name="service_group" required value={group} onChange={event => { setGroup(event.target.value); setPlan('') }}>
         <option value="">Choisir une offre disponible</option>
         {services.map(service => <optgroup label={service.name} key={service.id}>{availableGroups.filter(item => item.service_id === service.id).map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</optgroup>)}
@@ -148,6 +162,6 @@ function SubscriptionForm({ clients, groups, services, plans, promotions, today,
     <p>Prix applicable : {price === undefined ? '—' : money(price)} · Total : {price === undefined ? '—' : money(price - discount)}</p>
     <label>État administratif<select name="status" defaultValue={existing?.administrative_status ?? 'open'}><option value="open">Ouvert</option><option value="suspended">Suspendu</option><option value="cancelled">Annulé</option></select></label>
     <label>Notes<textarea name="notes" maxLength={4000} defaultValue={existing?.notes ?? ''} /></label>
-    <div className="business-actions"><button className="primary" disabled={busy || (!existing && !plan)}>Enregistrer l’abonnement</button><button type="button" onClick={close}>Fermer</button></div>
+    <div className="business-actions"><button className="primary" disabled={busy || (!existing && (!plan || !selectedCustomer))}>Enregistrer l’abonnement</button><button type="button" onClick={close}>Fermer</button></div>
   </form>
 }

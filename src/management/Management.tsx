@@ -1,4 +1,5 @@
 import { contactManager } from './ContactPicker'
+import { matchesClient, sortClients } from './client-order'
 import type { DeleteRecord } from './DeleteControl'
 import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, AlertCircle, X } from 'lucide-react'
@@ -34,7 +35,7 @@ import type { Client, Group, Period, Plan, Promotion, ReferencePrice, Service, S
 
 async function load(db: SupabaseClient, org: string, administrator: boolean) {
   const [clients, services, groups, plans, promotions, prices, subscriptions, periods, allPeriods, payments, renewals, expenses, notices, receipts, reminders, rules, overrides, templates, contacts, settings, organization] = await Promise.all([
-    rows<Client>(db, 'clients', org), rows<Service>(db, 'services', org), rows<Group>(db, 'service_groups', org),
+    rows<Client>(db, 'clients', org, 'reference'), rows<Service>(db, 'services', org), rows<Group>(db, 'service_groups', org),
     rows<Plan>(db, 'service_plans', org), rows<Promotion>(db, 'promotions', org),
     rows<ReferencePrice>(db, 'service_reference_prices', org, 'service_id'),
     rows<Subscription>(db, 'subscriptions', org), rows<Period>(db, 'current_subscription_periods', org),
@@ -286,8 +287,7 @@ function ClientMenu({ clients, count, newCount, followupCount, contactCount, adm
 }) {
   const [search, setSearch] = useState('')
   const query = search.trim().toLocaleLowerCase('fr')
-  const results = clients.filter(client => !client.deleted_at && [client.full_name, client.reference, client.phone_normalized]
-    .some(value => value?.toLocaleLowerCase('fr').includes(query)))
+  const results = sortClients(clients.filter(client => !client.deleted_at && !client.erased_at && matchesClient(client, query)))
   return <><h1>Clients</h1>
     <a className="primary full" href="#nouveau-client"><ReferenceIcon name="users" /> Nouveau client</a>
     <input className="full-search" type="search" aria-label="Rechercher un client" placeholder="Rechercher un client…" value={search} onChange={event => setSearch(event.target.value)} />

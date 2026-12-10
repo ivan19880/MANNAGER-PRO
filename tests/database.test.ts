@@ -33,6 +33,7 @@ before(async () => {
   for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261209043248_automated_reminders.sql', '20261209043255_web_push.sql', '20261209055132_contact_history.sql', '20261209055137_administration_and_backups.sql', '20261209055143_exact_subscription_times.sql', '20261209110349_client_erasure.sql', '20261209114318_confirmed_client_trash_closure.sql', '20261210010000_whatsapp_templates.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'))
   }
+  await db.exec(await readFile(new URL('../supabase/migrations/20261210100000_client_numbering_per_organization.sql', import.meta.url), 'utf8'))
   const { rows } = await db.query<{ id: string }>("select id from public.organizations where slug = 'streaming-by-ivanovich'")
   organization = rows[0]!.id
   for (const user of [admin, manager, outsider, otherAdmin]) {
@@ -734,4 +735,17 @@ test('suppression confirmée : permissions, isolation, dépendances et révocati
   await asUser(admin,()=>assert.rejects(db.query("select public.set_independent_admin_status($1,'active')",[invited.id]),{code:'22023'}),'aal2')
   assert.equal((await db.query('select id from public.clients where organization_id=$1',[invited.organization_id])).rows.length,1)
   await asUser(invited.auth_user_id,async()=>assert.equal((await db.query('select * from public.clients')).rows.length,0),'aal2')
+})
+
+test('chaque espace démarre à IVN-000001 sans partager le compteur', async () => {
+  const first = await db.query<{reference:string}>('select reference from public.clients where id=$1',[client])
+  assert.equal(first.rows[0]?.reference,'IVN-000001')
+  await asUser(otherAdmin, async () => {
+    const firstOther = await db.query<{reference:string}>(`insert into public.clients(organization_id,full_name,phone) values ($1,'Autre client test','699000001') returning reference`,[otherOrg])
+    assert.equal(firstOther.rows[0]?.reference,'IVN-000001')
+    const secondOther = await db.query<{reference:string}>(`insert into public.clients(organization_id,full_name,phone) values ($1,'Autre client test 2','699000099') returning reference`,[otherOrg])
+    assert.equal(secondOther.rows[0]?.reference,'IVN-000002')
+    await assert.rejects(db.query('select * from private.client_reference_counters'),{code:'42501'})
+    assert.equal((await db.query('select * from public.clients where organization_id=$1',[organization])).rows.length,0)
+  })
 })

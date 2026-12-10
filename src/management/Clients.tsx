@@ -9,6 +9,8 @@ import { Phone } from 'lucide-react'
 import { Filters } from '../Interface'
 import { ClientCard } from './ClientCards'
 import { ContactPicker } from './ContactPicker'
+import { clientSorts, matchesClient, sortClients } from './client-order'
+import type { ClientSort } from './client-order'
 
 export type ClientValues = { full_name: string; first_name?: string | null; phone: string; whatsapp: string | null; email: string | null; country: string; notes: string | null }
 export type SaveClient = (values: ClientValues, existing?: Client) => Promise<boolean>
@@ -49,9 +51,9 @@ export function Clients({ clients, subscriptions, periods, payments, renewals, s
 }) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState(route === 'corbeille' ? 'trash' : route === 'clients-archives' ? 'archive' : route === 'tous-clients' ? 'all' : 'active')
+  const [sort, setSort] = useState<ClientSort>('reference-asc')
   const [editing, setEditing] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<{ id: string; action: 'archive' | 'trash' } | null>(null)
-  const query = search.trim().toLocaleLowerCase('fr')
   const detail = route.startsWith('client-IVN-')
   if (route === 'nouveau-client') return <><h1>Nouveau client</h1><ClientForm save={save} close={() => { location.hash = 'clients' }} busy={busy} /></>
   if (route.startsWith('modifier-client-IVN-')) {
@@ -60,8 +62,8 @@ export function Clients({ clients, subscriptions, periods, payments, renewals, s
       close={() => { location.hash = `client-${customer.reference}` }} busy={busy} /> : <p className="card muted">Fiche introuvable.</p>}</>
   }
   const visibleClients = clients.filter(c => !c.erased_at && !c.deleted_at)
-  const filtered = detail ? visibleClients.filter(c => route === `client-${c.reference}`) : visibleClients.filter(c => (!selection || selection.has(c.id)) && (filter === 'all' || Boolean(c.archived_at) === (filter === 'archive'))
-    && [c.full_name, c.reference, c.phone_normalized, c.email].some(value => value?.toLocaleLowerCase('fr').includes(query)))
+  const filtered = detail ? visibleClients.filter(c => route === `client-${c.reference}`) : sortClients(visibleClients.filter(c => (!selection || selection.has(c.id)) && (filter === 'all' || Boolean(c.archived_at) === (filter === 'archive'))
+    && matchesClient(c, search)), sort)
 
   return <section id="clients" className="panel business-panel">
     <h1>{detail ? 'Fiche client' : ({
@@ -70,7 +72,9 @@ export function Clients({ clients, subscriptions, periods, payments, renewals, s
     } as Record<string, string>)[route] ?? 'Tous les clients'}</h1>
     {!detail && <div className="search-row">
       <input type="search" aria-label="Rechercher un client" placeholder="Rechercher un client…" value={search} onChange={event => setSearch(event.target.value)} />
-      {!selection && <Filters><label>État<select value={filter} onChange={event => setFilter(event.target.value)}><option value="active">Actifs</option><option value="archive">Archivés</option><option value="all">Tous</option></select></label></Filters>}
+      <Filters>{!selection && <label>État<select value={filter} onChange={event => setFilter(event.target.value)}><option value="active">Actifs</option><option value="archive">Archivés</option><option value="all">Tous</option></select></label>}
+        <label>Classer par<select value={sort} onChange={event => setSort(event.target.value as ClientSort)}>{Object.entries(clientSorts).map(([value,label]) => <option value={value} key={value}>{label}</option>)}</select></label>
+      </Filters>
     </div>}
     <div className="business-list">
       {filtered.length === 0 && <p>Aucun client pour ces critères.</p>}
