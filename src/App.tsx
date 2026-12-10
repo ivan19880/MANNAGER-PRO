@@ -110,6 +110,7 @@ type NavGesture = { pointer: number; x: number; y: number; index: number; trackW
 function LiquidNavigation({ route }: { route: string }) {
   const index = activeTabIndex(route)
   const [position, setPosition] = useState<number | null>(null)
+  const [pressed, setPressed] = useState(false)
   const nav = useRef<HTMLElement>(null)
   const gesture = useRef<NavGesture | null>(null)
   const suppressClickUntil = useRef(0)
@@ -123,20 +124,22 @@ function LiquidNavigation({ route }: { route: string }) {
     if (!element) return
     let touch: NavGesture | null = null
     function start(event: TouchEvent) {
-      if (event.touches.length !== 1) { touch = null; setPosition(null); return }
+      if (event.touches.length !== 1) { touch = null; setPosition(null); setPressed(false); return }
       const finger = event.touches[0]
       const width = element?.querySelector('.liquid-navigation-track')?.getBoundingClientRect().width ?? 0
       if (!finger || !width) return
       suppressClickUntil.current = 0
+      setPressed(true)
       touch = { pointer: finger.identifier, x: finger.clientX, y: finger.clientY, index: selected.current, trackWidth: width, intent: 'pending' }
     }
     function move(event: TouchEvent) {
       if (!touch) return
-      if (event.touches.length !== 1) { touch = null; setPosition(null); return }
+      if (event.touches.length !== 1) { touch = null; setPosition(null); setPressed(false); return }
       const finger = Array.from(event.touches).find(item => item.identifier === touch?.pointer)
       if (!finger) return
       const dx = finger.clientX - touch.x, dy = finger.clientY - touch.y
       if (touch.intent === 'pending') touch.intent = swipeIntent(dx,dy)
+      if (touch.intent === 'vertical') setPressed(false)
       if (touch.intent !== 'horizontal') return
       if (event.cancelable) event.preventDefault()
       suppressClickUntil.current = Date.now() + 700
@@ -159,8 +162,9 @@ function LiquidNavigation({ route }: { route: string }) {
         }
       }
       setPosition(null)
+      setPressed(false)
     }
-    function cancel() { touch = null; setPosition(null) }
+    function cancel() { touch = null; setPosition(null); setPressed(false) }
     element.addEventListener('touchstart',start,{ passive: true })
     element.addEventListener('touchmove',move,{ passive: false })
     element.addEventListener('touchend',finish,{ passive: false })
@@ -178,6 +182,7 @@ function LiquidNavigation({ route }: { route: string }) {
     suppressClickUntil.current = 0
     const width = event.currentTarget.querySelector('.liquid-navigation-track')?.getBoundingClientRect().width ?? 0
     if (!width) return
+    setPressed(true)
     gesture.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, index, trackWidth: width, intent: 'pending' }
   }
   function pointerMove(event: PointerEvent<HTMLElement>) {
@@ -186,6 +191,7 @@ function LiquidNavigation({ route }: { route: string }) {
     const dx = event.clientX - g.x, dy = event.clientY - g.y
     if (g.intent === 'pending') {
       g.intent = swipeIntent(dx,dy)
+      if (g.intent === 'vertical') setPressed(false)
       if (g.intent === 'horizontal') event.currentTarget.setPointerCapture(event.pointerId)
     }
     if (g.intent !== 'horizontal') return
@@ -203,11 +209,13 @@ function LiquidNavigation({ route }: { route: string }) {
       if (target && target.id !== tabs[g.index]?.id) window.location.hash = target.id
     }
     setPosition(null)
+    setPressed(false)
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
   }
   const geometry = tabGeometry(position ?? index)
   return <nav ref={nav} className="navigation liquid-navigation" aria-label="Navigation principale" style={{ gridTemplateColumns: tabWidths.map(width => `${width}%`).join(' ') }}
     data-dragging={position !== null ? 'true' : undefined}
+    data-pressed={pressed ? 'true' : undefined}
     onPointerDown={pointerDown} onPointerMove={pointerMove}
     onPointerUp={event => pointerEnd(event,false)} onPointerCancel={event => pointerEnd(event,true)}
     onLostPointerCapture={event => pointerEnd(event,true)}
