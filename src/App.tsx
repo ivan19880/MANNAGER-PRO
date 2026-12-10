@@ -8,7 +8,7 @@ import { MessageCircle } from 'lucide-react'
 import { UpdatePrompt } from './push/UpdatePrompt'
 import { ReferenceIcon } from './ReferenceIcon'
 import { RecordLink, Tile } from './Interface'
-import { activeTab, activeTabIndex, currentRoute, parentRoute, tabs, swipePosition, swipeTabIndex, isHorizontalSwipe } from './navigation'
+import { activeTab, activeTabIndex, currentRoute, parentRoute, tabs, tabWidths, tabGeometry, dragTabPosition, dragTabTarget, isHorizontalSwipe } from './navigation'
 
 function subscribeToNetwork(callback: () => void) {
   window.addEventListener('online', callback)
@@ -105,7 +105,7 @@ function Dashboard({ summary }: { summary?: Overview }) {
   </>
 }
 
-type NavGesture = { pointer: number; x: number; y: number; index: number; tabWidth: number; dragging: boolean; vertical: boolean }
+type NavGesture = { pointer: number; x: number; y: number; index: number; trackWidth: number; dragging: boolean; vertical: boolean }
 
 function LiquidNavigation({ route }: { route: string }) {
   const index = activeTabIndex(route)
@@ -116,9 +116,9 @@ function LiquidNavigation({ route }: { route: string }) {
     if (!event.isPrimary || event.button !== 0 || gesture.current) return
     suppressClick.current = false
     const track = event.currentTarget.querySelector('.liquid-navigation-track')
-    const width = (track?.getBoundingClientRect().width ?? 0) / tabs.length
+    const width = track?.getBoundingClientRect().width ?? 0
     if (!width) return
-    gesture.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, index, tabWidth: width, dragging: false, vertical: false }
+    gesture.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, index, trackWidth: width, dragging: false, vertical: false }
   }
   function pointerMove(event: PointerEvent<HTMLElement>) {
     const g = gesture.current
@@ -131,7 +131,7 @@ function LiquidNavigation({ route }: { route: string }) {
       suppressClick.current = true
       event.currentTarget.setPointerCapture(event.pointerId)
     }
-    setPosition(swipePosition(g.index, dx, g.tabWidth))
+    setPosition(dragTabPosition(g.index, dx, g.trackWidth))
   }
   function pointerEnd(event: PointerEvent<HTMLElement>, cancelled: boolean) {
     const g = gesture.current
@@ -141,14 +141,15 @@ function LiquidNavigation({ route }: { route: string }) {
     const dragged = g.dragging || (!g.vertical && isHorizontalSwipe(dx,dy))
     if (!cancelled && dragged) {
       suppressClick.current = true
-      const next = swipeTabIndex(g.index, dx, g.tabWidth)
+      const next = dragTabTarget(g.index, dx, g.trackWidth)
       const target = tabs[next]
       if (target && next !== g.index) window.location.hash = target.id
     }
     setPosition(null)
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
   }
-  return <nav className="navigation liquid-navigation" aria-label="Navigation principale"
+  const geometry = tabGeometry(position ?? index)
+  return <nav className="navigation liquid-navigation" aria-label="Navigation principale" style={{ gridTemplateColumns: tabWidths.map(width => `${width}%`).join(' ') }}
     data-dragging={position !== null ? 'true' : undefined}
     onPointerDown={pointerDown} onPointerMove={pointerMove}
     onPointerUp={event => pointerEnd(event,false)} onPointerCancel={event => pointerEnd(event,true)}
@@ -157,7 +158,7 @@ function LiquidNavigation({ route }: { route: string }) {
     onClickCapture={event => {
       if (event.detail !== 0 && suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false }
     }}>
-    <span className="liquid-navigation-track" aria-hidden="true"><span className="liquid-navigation-indicator" style={{ transform: `translateX(${(position ?? index) * 100}%)` }} /></span>
+    <span className="liquid-navigation-track" aria-hidden="true"><span className="liquid-navigation-indicator" style={{ left: `${geometry.left}%`, width: `${geometry.width}%` }} /></span>
     {tabs.map((tab,i) => <a key={tab.id} href={`#${tab.id}`} aria-label={tab.label} aria-current={activeTab(route) === tab.id ? 'page' : undefined}
       data-preview={position !== null && Math.round(position) === i ? 'true' : undefined} draggable={false}>
       <ReferenceIcon name={tab.icon} /><span>{tab.label}</span>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { activeTabIndex, tabs, swipePosition, swipeTabIndex, isHorizontalSwipe } from '../src/navigation.ts'
+import { activeTabIndex, tabs, swipePosition, swipeTabIndex, isHorizontalSwipe, tabGeometry, tabWidths, dragTabPosition, dragTabTarget } from '../src/navigation.ts'
 
 test('la capsule suit les cinq onglets principaux et leurs pages imbriquées', () => {
   tabs.forEach((tab,index) => assert.equal(activeTabIndex(tab.id), index))
@@ -27,4 +27,19 @@ test('le glissement horizontal vers la droite avance et vers la gauche recule', 
   assert.equal(isHorizontalSwipe(-30, 4), true)
   assert.equal(isHorizontalSwipe(4, 30), false)
   assert.equal(isHorizontalSwipe(4, 0), false)
+})
+
+test('la capsule adapte sa largeur aux libellés et suit le doigt selon les centres réels', () => {
+  assert.equal(tabWidths.reduce((a,b) => a+b,0),100)
+  assert.deepEqual(tabGeometry(0),{left:0,width:18})
+  assert.deepEqual(tabGeometry(2),{left:36,width:24})
+  assert.deepEqual(tabGeometry(3),{left:60,width:22})
+  assert.deepEqual(tabGeometry(4),{left:82,width:18})
+  assert.deepEqual(tabGeometry(1.5),{left:27,width:21})
+  assert.equal(dragTabPosition(0,54,300),1)
+  assert.equal(dragTabTarget(0,35,300),1)
+  assert.equal(dragTabTarget(1,-35,300),0)
+  assert.equal(dragTabTarget(2,69,300),3)
+  assert.equal(dragTabTarget(4,100,300),4)
+  assert.equal(dragTabTarget(2,8,300),2)
 })

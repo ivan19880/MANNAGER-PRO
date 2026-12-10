@@ -69,3 +69,28 @@ export function swipeTabIndex(index: number, deltaX: number, tabWidth: number): 
 export function isHorizontalSwipe(dx: number, dy: number): boolean {
   return Math.abs(dx) >= 9 && Math.abs(dx) > Math.abs(dy) * 1.25
 }
+
+/** Widths proportional to the French labels, with sufficient space for the longest. */
+export const tabWidths = [18, 18, 24, 22, 18] as const
+export function tabGeometry(position: number) {
+  const bounded = Number.isFinite(position) ? Math.max(0, Math.min(tabs.length - 1, position)) : 0
+  const start = Math.floor(bounded), end = Math.min(tabs.length - 1, start + 1), fraction = bounded - start
+  const left = tabWidths.slice(0, start).reduce((sum, width) => sum + width, 0)
+  const width = tabWidths[start] ?? 18, next = tabWidths[end] ?? width
+  return { left: left + width * fraction, width: width + (next - width) * fraction }
+}
+export function dragTabPosition(index: number, deltaX: number, trackWidth: number) {
+  if (!Number.isFinite(deltaX) || !Number.isFinite(trackWidth) || trackWidth <= 0) return index
+  const center = (i: number) => { const g = tabGeometry(i); return g.left + g.width / 2 }
+  const point = Math.max(center(0), Math.min(center(tabs.length - 1), center(index) + deltaX / trackWidth * 100))
+  for (let i = 0; i < tabs.length - 1; i++) {
+    const left = center(i), right = center(i + 1)
+    if (point <= right) return i + (point - left) / (right - left)
+  }
+  return tabs.length - 1
+}
+export function dragTabTarget(index: number, deltaX: number, trackWidth: number) {
+  const difference = dragTabPosition(index, deltaX, trackWidth) - index
+  if (Math.abs(deltaX) < 18 || Math.abs(difference) < .28) return index
+  return Math.max(0, Math.min(tabs.length - 1, index + Math.sign(difference) * Math.max(1, Math.round(Math.abs(difference)))))
+}
