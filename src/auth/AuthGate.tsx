@@ -367,7 +367,7 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
   }, [session, client, retry, inviteToken])
 
   async function signOut() {
-    if (logoutLock.current) return
+    if (logoutLock.current) return false
     logoutLock.current = true
     setSigningOut(true)
     setMessage('')
@@ -388,8 +388,10 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
       setVerified(undefined)
       setSession(null)
       window.history.replaceState(null, '', window.location.pathname + window.location.search + '#accueil')
+      return true
     } catch {
       setMessage('Déconnexion impossible. Vérifiez la connexion et réessayez.')
+      return false
     } finally {
       logoutLock.current = false
       setSigningOut(false)

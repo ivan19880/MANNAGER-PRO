@@ -397,3 +397,11 @@ details > .business-detail { padding: 8px 13px 13px; }
 .app-lock-symbol { display:grid; place-items:center; color:var(--blue); width:100px; height:100px; margin:12px auto; border-radius:26px; background:rgba(96,165,250,.09); }
 .app-lock-status { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .account-lock-action.menu-row { width:100%; margin-bottom:8px; text-align:start; color:var(--blue); }
+
+.account-section button.app-lock-toggle { display:flex; justify-content:space-between; align-items:center; gap:12px; text-align:start; background:transparent; padding:10px 0; min-height:48px; }
+.app-lock-toggle-track { width:46px; height:27px; border-radius:999px; background:#46546b; padding:3px; display:flex; align-items:center; flex:none; transition:background .18s; }
+.app-lock-toggle-track > span { width:21px; height:21px; border-radius:50%; background:#fff; transition:transform .18s; }
+.app-lock-toggle[aria-checked="true"] .app-lock-toggle-track { background:#2563eb; }
+.app-lock-toggle[aria-checked="true"] .app-lock-toggle-track > span { transform:translateX(19px); }
+.app-lock-delay { display:grid; gap:8px; }
+.app-lock-delay select { width:100%; }
