@@ -1,0 +1,134 @@
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import type { Client, Group, Period, Plan, Promotion, Service, Subscription } from './data'
+import { money, unitLabels } from './data'
+import { addDuration, subscriptionStatus } from '../domain/subscription-dates'
+import type { DurationUnit, SubscriptionStatus } from '../domain/subscription-dates'
+import { ClientForm } from './Clients'
+import type { SaveClient } from './Clients'
+
+const statuses: Record<SubscriptionStatus, string> = {
+  active: 'Actif', 'expiring-soon': 'Bientôt expiré', urgent: 'Urgent', 'due-today': 'Expire aujourd’hui',
+  expired: 'Expiré', suspended: 'Suspendu', cancelled: 'Annulé',
+}
+type Data = { clients: Client[]; groups: Group[]; services: Service[]; plans: Plan[]; promotions: Promotion[]; today: string; quotedAt: number; busy: boolean }
+type SaveSubscription = (values: Record<string, unknown>) => Promise<boolean>
+
+export function Subscriptions({ subscriptions, periods, save, saveClient, ...data }: Data & {
+  subscriptions: Subscription[]; periods: Period[]; save: SaveSubscription; saveClient: SaveClient
+}) {
+  const [editing, setEditing] = useState<string | null>(null)
+  const [newClient, setNewClient] = useState(false)
+  const [search, setSearch] = useState('')
+  const [service, setService] = useState('')
+  const [groupFilter, setGroupFilter] = useState('')
+  const [status, setStatus] = useState('')
+  const [start, setStart] = useState('')
+  const [end, setEnd] = useState('')
+  const entry = subscriptions.find(subscription => subscription.id === editing)
+  const period = periods.find(item => item.subscription_id === editing)
+  const filtered = subscriptions.flatMap(subscription => {
+    const current = periods.find(item => item.subscription_id === subscription.id)
+    if (!current) return []
+    const client = data.clients.find(item => item.id === subscription.client_id)
+    const group = data.groups.find(item => item.id === subscription.group_id)
+    const computedStatus = subscriptionStatus(current.expiration_date, data.today,
+      subscription.administrative_status === 'open' ? undefined : subscription.administrative_status)
+    if ((service && service !== group?.service_id) || (groupFilter && groupFilter !== group?.id)
+      || (status && status !== computedStatus) || (start && current.expiration_date < start)
+      || (end && current.expiration_date > end)) return []
+    const text = [client?.full_name, client?.phone_normalized, subscription.reference, group?.name].join(' ').toLocaleLowerCase('fr')
+    return text.includes(search.trim().toLocaleLowerCase('fr')) ? [{ subscription, current, client, group, computedStatus }] : []
+  }).sort((a, b) => a.current.expiration_date.localeCompare(b.current.expiration_date))
+
+  return <section id="abonnements" className="panel business-panel">
+    <div className="business-heading"><h2>Abonnements <span>{subscriptions.length}</span></h2>
+      <button className="primary" type="button" onClick={() => setEditing('new')}>Nouvel abonnement</button>
+    </div>
+    {editing === 'new' && <>
+      <button type="button" onClick={() => setNewClient(!newClient)}>{newClient ? 'Fermer la création client' : 'Créer un client'}</button>
+      {newClient && <ClientForm save={saveClient} close={() => setNewClient(false)} busy={data.busy} />}
+    </>}
+    {editing && <SubscriptionForm key={editing} {...data} existing={entry} period={period} save={save} close={() => { setEditing(null); setNewClient(false) }} />}
+    <div className="business-filters">
+      <label>Client ou référence<input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
+      <label>Service<select value={service} onChange={event => { setService(event.target.value); setGroupFilter('') }}><option value="">Tous</option>{data.services.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label>Sous-groupe<select value={groupFilter} onChange={event => setGroupFilter(event.target.value)}><option value="">Tous</option>{data.groups.filter(item => !service || item.service_id === service).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label>Statut<select value={status} onChange={event => setStatus(event.target.value)}><option value="">Tous</option>{Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+      <label>Expiration à partir du<input type="date" value={start} onChange={event => setStart(event.target.value)} /></label>
+      <label>Expiration jusqu’au<input type="date" value={end} onChange={event => setEnd(event.target.value)} /></label>
+    </div>
+    <div className="business-list">
+      {filtered.length === 0 && <p>Aucun abonnement pour ces critères.</p>}
+      {filtered.map(({ subscription, current, client, group, computedStatus }) => <details key={subscription.id}>
+        <summary><strong>{client?.full_name ?? subscription.reference} · {group?.name}</strong><span className={`subscription-status ${computedStatus}`}>{statuses[computedStatus]} · {current.expiration_date}</span></summary>
+        <div className="business-detail">
+          <p>{subscription.reference} · Du {current.activation_date} au {current.expiration_date} · {money(current.final_price_xaf)}</p>
+          {subscription.notes && <p className="business-notes">{subscription.notes}</p>}
+          <div className="business-actions"><button type="button" onClick={() => setEditing(subscription.id)}>Modifier</button>
+            {client && <a href={`https://wa.me/${(client.whatsapp_normalized ?? client.phone_normalized).slice(1)}`} target="_blank" rel="noreferrer">WhatsApp</a>}
+          </div>
+        </div>
+      </details>)}
+    </div>
+  </section>
+}
+
+function SubscriptionForm({ clients, groups, services, plans, promotions, today, quotedAt, busy, existing, period, save, close }: Data & {
+  existing?: Subscription; period?: Period; save: SaveSubscription; close: () => void
+}) {
+  const [group, setGroup] = useState(existing?.group_id ?? '')
+  const [plan, setPlan] = useState(period?.plan_id ?? '')
+  const [quantity, setQuantity] = useState(period?.duration_quantity ?? 1)
+  const [unit, setUnit] = useState<DurationUnit>(period?.duration_unit ?? 'month')
+  const [activation, setActivation] = useState(period?.activation_date ?? today)
+  const [customExpiry, setCustomExpiry] = useState(period?.expiration_date ?? '')
+  const [discount, setDiscount] = useState(period?.discount_xaf ?? 0)
+  const availableGroups = groups.filter(item => item.available && item.distribution_authorized
+    && item.license_type === 'commercial' && services.some(service => service.id === item.service_id && service.available))
+  const availablePlans = plans.filter(item => item.group_id === group && item.available)
+  const selectedPlan = plans.find(item => item.id === plan)
+  const activePromotions = promotions.filter(item => item.plan_id === plan && item.enabled && Date.parse(item.starts_at) <= quotedAt && Date.parse(item.ends_at) > quotedAt)
+  const price = period?.normal_price_xaf ?? (selectedPlan ? Math.min(selectedPlan.price_xaf, ...activePromotions.map(item => item.price_xaf)) : undefined)
+  let automaticExpiry = ''
+  if (activation && Number.isSafeInteger(quantity) && quantity > 0 && quantity <= 36500) {
+    try { automaticExpiry = addDuration(activation, quantity, unit) } catch { /* L’API applique les mêmes bornes. */ }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    const ok = await save({
+      subscription: existing?.id ?? null, customer: existing?.client_id ?? fields.get('customer'),
+      service_group: group, plan: plan || null, quantity, unit, activation,
+      custom_expiration: customExpiry || null, discount, quoted_price: price ?? null, manual_status: fields.get('status'),
+      remarks: String(fields.get('notes') ?? '').trim() || null, expected_updated_at: existing?.updated_at ?? null,
+    })
+    if (ok) close()
+  }
+
+  return <form className="business-form" onSubmit={submit}>
+    {!existing ? <>
+      <label>Client<select name="customer" required defaultValue=""><option value="" disabled>Choisir un client</option>{clients.filter(item => !item.archived_at && !item.deleted_at).map(item => <option value={item.id} key={item.id}>{item.full_name} · {item.reference}</option>)}</select></label>
+      <label>Service et sous-groupe<select name="service_group" required value={group} onChange={event => { setGroup(event.target.value); setPlan('') }}>
+        <option value="">Choisir une offre disponible</option>
+        {services.map(service => <optgroup label={service.name} key={service.id}>{availableGroups.filter(item => item.service_id === service.id).map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</optgroup>)}
+      </select></label>
+      <label>Formule<select name="plan" required value={plan} onChange={event => {
+        const next = availablePlans.find(item => item.id === event.target.value)
+        setPlan(event.target.value)
+        if (next) { setQuantity(next.duration_quantity); setUnit(next.duration_unit); setDiscount(0) }
+      }}><option value="">Choisir une formule</option>{availablePlans.map(item => <option value={item.id} key={item.id}>{item.name} · {money(item.price_xaf)}</option>)}</select></label>
+    </> : <p>{existing.reference} · {clients.find(item => item.id === existing.client_id)?.full_name} · {groups.find(item => item.id === group)?.name}</p>}
+    <label>Durée<input type="number" required min={1} max={36500} value={quantity} onChange={event => setQuantity(Number(event.target.value))} /></label>
+    <label>Unité<select value={unit} onChange={event => setUnit(event.target.value as DurationUnit)}>{Object.entries(unitLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+    <label>Date d’activation<input type="date" required min="1900-01-01" max="9999-12-31" value={activation} onChange={event => setActivation(event.target.value)} /></label>
+    <label>Expiration personnalisée<input type="date" min={activation} max="9999-12-31" value={customExpiry} onChange={event => setCustomExpiry(event.target.value)} /></label>
+    <p>Expiration calculée : {automaticExpiry || '—'}</p>
+    <label>Remise FCFA<input type="number" min={0} max={price ?? 0} step={1} readOnly={Boolean(existing)} value={discount} onChange={event => setDiscount(Number(event.target.value))} /></label>
+    <p>Prix applicable : {price === undefined ? '—' : money(price)} · Total : {price === undefined ? '—' : money(price - discount)}</p>
+    <label>État administratif<select name="status" defaultValue={existing?.administrative_status ?? 'open'}><option value="open">Ouvert</option><option value="suspended">Suspendu</option><option value="cancelled">Annulé</option></select></label>
+    <label>Notes<textarea name="notes" maxLength={4000} defaultValue={existing?.notes ?? ''} /></label>
+    <div className="business-actions"><button className="primary" disabled={busy || (!existing && !plan)}>Enregistrer l’abonnement</button><button type="button" onClick={close}>Fermer</button></div>
+  </form>
+}

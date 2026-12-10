@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
-import { Activity, ArrowUpRight, Bell, CalendarDays, ChartNoAxesCombined, CircleHelp, Clock, CreditCard, Database, LayoutDashboard, ListFilter, Settings, ShieldCheck, Users, Wallet, WifiOff } from 'lucide-react'
+import { Activity, ArrowUpRight, Bell, CalendarDays, ChartNoAxesCombined, CircleHelp, Clock, CreditCard, Database, LayoutDashboard, Layers, ListFilter, Settings, ShieldCheck, Users, Wallet, WifiOff } from 'lucide-react'
 
 const navigation = [
   { label: 'Tableau de bord', href: '#tableau-de-bord', icon: LayoutDashboard },
@@ -25,7 +25,15 @@ function subscribeToNetwork(callback: () => void) {
   }
 }
 
-export function App({ account }: { account?: ReactNode }) {
+const managementNavigation = [
+  navigation[0]!,
+  { label: 'Clients', href: '#clients', icon: Users },
+  { label: 'Abonnements', href: '#abonnements', icon: CreditCard },
+  { label: 'Catalogue', href: '#catalogue', icon: Layers },
+  navigation[3]!,
+]
+
+export function App({ account, management }: { account?: ReactNode; management?: (online: boolean) => ReactNode }) {
   const online = useSyncExternalStore(subscribeToNetwork, () => navigator.onLine)
 
   return (
@@ -36,8 +44,8 @@ export function App({ account }: { account?: ReactNode }) {
           <img src="/streaming-by-ivanovich.png" width="660" height="220" alt="Streaming by Ivanovich" />
         </a>
         <p className="nav-label">Espace de gestion</p>
-        <nav className="navigation" aria-label="Navigation principale">
-          {navigation.map(({ label, href, icon: Icon }) => (
+        <nav className={management ? 'navigation management-navigation' : 'navigation'} aria-label="Navigation principale">
+          {(management ? managementNavigation : navigation).map(({ label, href, icon: Icon }) => (
             <a key={href} href={href}><Icon size={19} aria-hidden="true" /><span>{label}</span></a>
           ))}
         </nav>
@@ -75,7 +83,7 @@ export function App({ account }: { account?: ReactNode }) {
             ))}
           </div>
           <div className="detail-grid">
-            <section className="panel detail" id="donnees-metier">
+            <section className="panel detail" id={management ? undefined : "donnees-metier"}>
               <div className="panel-heading"><div><ChartNoAxesCombined size={19} aria-hidden="true" /><h2>Encaissements</h2></div><span>Ce mois</span></div>
               <div className="empty">
                 <div className="empty-icon"><Activity size={25} aria-hidden="true" /></div>
@@ -92,6 +100,7 @@ export function App({ account }: { account?: ReactNode }) {
               </div>
             </section>
           </div>
+          {management?.(online)}
           <section className="panel setup" id="configuration">
             <div className="metric-icon orange"><CircleHelp size={21} aria-hidden="true" /></div>
             <div>

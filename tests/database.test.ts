@@ -29,6 +29,9 @@ before(async () => {
   `)
   const migration = new URL('../supabase/migrations/20261208213109_foundation.sql', import.meta.url)
   await db.exec(await readFile(migration, 'utf8'))
+  for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql']) {
+    await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'))
+  }
   const { rows } = await db.query<{ id: string }>("select id from public.organizations where slug = 'streaming-by-ivanovich'")
   organization = rows[0]!.id
   for (const user of [admin, manager, outsider, otherAdmin]) {
@@ -151,4 +154,74 @@ test('un facteur vérifié impose AAL2 et une session révoquée perd ses accès
   await asUser(admin, async () => assert.equal((await db.query('select * from public.clients')).rows.length, 2), 'aal2')
   await db.query('delete from auth.sessions where user_id = $1', [admin])
   await asUser(admin, async () => assert.equal((await db.query('select * from public.clients')).rows.length, 0), 'aal2')
+})
+
+test('la vente vérifie les autorisations, l’offre et le prix avant de créer une période', async () => {
+  const offer = (await db.query<{ id: string; group_id: string; price_xaf: number }>(
+    "select id, group_id, price_xaf from public.service_plans where duration_quantity = 1 and price_xaf = 2000 limit 1",
+  )).rows[0]!
+  const save = 'select public.save_subscription($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as id'
+  const args = [organization, null, client, offer.group_id, offer.id, 1, 'month',
+    '2028-01-31', null, 100, offer.price_xaf, 'open', null, null]
+  await asUser(outsider, () => assert.rejects(db.query(save, args), { code: '42501' }))
+  await asUser(manager, () => assert.rejects(db.query(save, args), { code: '22023' }))
+  await db.query('update public.service_groups set available = true, distribution_authorized = true where id = $1', [offer.group_id])
+  await db.query(`insert into public.promotions (organization_id,group_id,plan_id,price_xaf,starts_at,ends_at)
+    values ($1,$2,$3,1500,now()-interval '1 hour',now()+interval '1 hour')`,
+  [organization, offer.group_id, offer.id])
+  await asUser(manager, () => assert.rejects(db.query(save, args), { code: '40001' }))
+  args[10] = 1500
+
+  const saved = await asUser(manager, async () => {
+    const { rows: results } = await db.query<{ id: string }>(save, args)
+    const id = results[0]!.id
+    const { rows: periods } = await db.query<{ expiration_date: string; final_price_xaf: number }>(
+      'select expiration_date::text, final_price_xaf from public.current_subscription_periods where subscription_id=$1', [id],
+    )
+    assert.equal(periods[0]?.expiration_date, '2028-02-29')
+    assert.equal(Number(periods[0]?.final_price_xaf), 1400)
+    return id
+  })
+
+  await db.query('update public.service_plans set price_xaf=3200 where id=$1', [offer.id])
+  const period = (await db.query<{ id: string }>('select id from public.current_subscription_periods where subscription_id=$1', [saved])).rows[0]!
+  const reminder = (await db.query<{ id: string }>(`
+    insert into public.reminders (organization_id,subscription_id,period_id,rule_id,expiration_date,scheduled_at)
+    select $1,$2,$3,id,'2028-02-29','2028-02-27T08:00:00Z'
+    from public.reminder_rules where organization_id=$1 and days_before=2 returning id`,
+  [organization, saved, period.id])).rows[0]!
+  const timestamp = (await db.query<{ updated_at: string }>('select updated_at::text from public.subscriptions where id=$1', [saved])).rows[0]!.updated_at
+  const edited = [...args]
+  edited[1] = saved
+  edited[8] = '2028-03-07'
+  edited[13] = timestamp
+  await asUser(manager, async () => {
+    await db.query(save, edited)
+    await assert.rejects(db.query(save, edited), { code: '40001' })
+    const { rows: periods } = await db.query<{ expiration_date: string; final_price_xaf: number }>(
+      'select expiration_date::text, final_price_xaf from public.current_subscription_periods where subscription_id=$1', [saved],
+    )
+    assert.equal(periods[0]?.expiration_date, '2028-03-07')
+    assert.equal(Number(periods[0]?.final_price_xaf), 1400)
+    assert.equal((await db.query<{ cancelled: boolean }>('select cancelled_at is not null as cancelled from public.reminders where id=$1', [reminder.id])).rows[0]?.cancelled, true)
+  })
+  await asUser(otherAdmin, async () => {
+    assert.equal((await db.query('select * from public.current_subscription_periods where subscription_id=$1', [saved])).rows.length, 0)
+  })
+})
+
+test('la corbeille exige un super administrateur et conserve la fiche', async () => {
+  const { rows: customers } = await db.query<{ id: string; updated_at: string }>(
+    "insert into public.clients (organization_id,full_name,phone,archived_at) values ($1,'Fiche archivée','699000005',now()) returning id,updated_at::text",
+    [organization],
+  )
+  const { id, updated_at: timestamp } = customers[0]!
+  const call = 'select public.set_client_trash($1,$2,$3,$4)'
+  await asUser(manager, () => assert.rejects(db.query(call, [organization, id, true, timestamp]), { code: '42501' }))
+  await db.query('insert into auth.sessions values ($1,$1)', [admin])
+  await asUser(admin, () => db.query(call, [organization, id, true, timestamp]), 'aal2')
+  await asUser(manager, async () => assert.equal((await db.query('select * from public.clients where id=$1', [id])).rows.length, 0))
+  const restored = (await db.query<{ updated_at: string }>('select updated_at::text from public.clients where id=$1 and deleted_at is not null', [id])).rows[0]!
+  await asUser(admin, () => db.query(call, [organization, id, false, restored.updated_at]), 'aal2')
+  assert.equal((await db.query('select id from public.clients where id=$1 and deleted_at is null and archived_at is not null', [id])).rows.length, 1)
 })
