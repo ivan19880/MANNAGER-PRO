@@ -270,6 +270,7 @@ export function App({ account, accountSummary, accountActions, management }: { a
       {route === 'compte' && accountActions}
       {!management && route !== 'accueil' && route !== 'configuration' && <p className="card muted">Connexion à Supabase requise.</p>}
     </main>
+    <div className="liquid-navigation-scrim" aria-hidden="true" />
     <LiquidNavigation route={route} />
   </div>
 }

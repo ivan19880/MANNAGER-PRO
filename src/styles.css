@@ -76,8 +76,31 @@ p { margin-block-end: 12px; }
 .workspace:not(.auth-workspace) > .content-scroll {
   grid-row: 2;
   grid-column: 1;
-  padding-block-end: calc(100px + env(safe-area-inset-bottom));
-  scroll-padding-block-end: calc(96px + env(safe-area-inset-bottom));
+  padding-block-end: calc(140px + env(safe-area-inset-bottom));
+  scroll-padding-block-end: calc(136px + env(safe-area-inset-bottom));
+}
+/* Fade scrolling content into the safe area under the floating dock.
+   This decorative layer never intercepts touch, scroll or keyboard focus. */
+.liquid-navigation-scrim {
+  position: relative; grid-row: 2; grid-column: 1; align-self: end;
+  z-index: 1; pointer-events: none;
+  --dock-safe: env(safe-area-inset-bottom, 0px);
+  block-size: min(100%, calc(124px + var(--dock-safe)));
+  background: linear-gradient(to top,
+    var(--bg) 0 calc(12px + var(--dock-safe)),
+    rgba(14,21,37,.97) calc(26px + var(--dock-safe)),
+    rgba(14,21,37,.72) calc(58px + var(--dock-safe)),
+    rgba(14,21,37,.28) calc(92px + var(--dock-safe)),
+    transparent calc(124px + var(--dock-safe)));
+}
+/* Optional soft blur below the dock; gradient above is the fallback. */
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .liquid-navigation-scrim::before {
+    content: ''; position: absolute; inset: 0;
+    -webkit-backdrop-filter: blur(9px); backdrop-filter: blur(9px);
+    -webkit-mask-image: linear-gradient(to top, #000 0 35%, transparent 100%);
+    mask-image: linear-gradient(to top, #000 0 35%, transparent 100%);
+  }
 }
 .navigation {
   position: relative; grid-row: 2; grid-column: 1; align-self: end;
@@ -165,12 +188,18 @@ p { margin-block-end: 12px; }
 .liquid-navigation[data-dragging='true'] .liquid-navigation-copy { transition: none; }
 html[data-ivn-keyboard] .navigation { margin-block-end: 4px; padding-block: 4px; }
 html[data-ivn-keyboard] :is(.navigation a, .liquid-navigation-copy-item) { min-block-size: 44px; padding-block: 3px; }
-html[data-ivn-keyboard] .workspace:not(.auth-workspace) > .content-scroll { padding-block-end: 72px; scroll-padding-block-end: 68px; }
+html[data-ivn-keyboard] .liquid-navigation-scrim {
+  --dock-safe: 0px;
+  block-size: min(100%, 80px);
+  background: linear-gradient(to top, var(--bg) 0 8px, rgba(14,21,37,.88) 30px, transparent 80px);
+}
+html[data-ivn-keyboard] .workspace:not(.auth-workspace) > .content-scroll { padding-block-end: 92px; scroll-padding-block-end: 88px; }
 @media (prefers-reduced-motion: reduce) {
   .liquid-navigation-track * { transition: none !important; }
   .liquid-navigation-copy { transform: none; }
 }
 @media (prefers-reduced-transparency: reduce) {
+  .liquid-navigation-scrim::before { display: none; }
   .liquid-navigation { background: #172235; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .liquid-navigation-indicator { background: #35465e; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
