@@ -13,7 +13,7 @@ import { unsubscribeCurrentBrowser } from '../push/pwa'
 const Management = lazy(() => import('../management/Management').then(module => ({ default: module.Management })))
 import { supabase } from './supabase'
 
-type Access = 'checking' | 'allowed' | 'denied' | 'mfa' | 'enroll' | 'invited' | 'error'
+type Access = 'checking' | 'allowed' | 'denied' | 'mfa' | 'invited' | 'error'
 type Role = 'super_admin' | 'manager'
 
 function AuthPanel({ title, children }: { title: string; children: ReactNode }) {
@@ -267,11 +267,11 @@ function AcceptInvitation({ client, onDone }: { client: SupabaseClient; onDone: 
       const result = await client.rpc('accept_admin_invitation')
       if (result.error) throw result.error
       onDone()
-    } catch { setError('Activation impossible : vérifiez le mot de passe, le second facteur et la validité de votre invitation.') }
+    } catch { setError('Activation impossible : vérifiez votre mot de passe et la validité de votre invitation. Si vous avez déjà activé un second facteur, il reste requis.') }
     finally { setBusy(false) }
   }
   return <div className="account-section">
-    <p>Choisissez votre mot de passe personnel. Votre espace sera indépendant de celui des autres administrateurs.</p>
+    <p>Choisissez votre mot de passe personnel pour créer votre espace indépendant. La double authentification est facultative et pourra être activée dans les paramètres de sécurité.</p>
     <PasswordForm client={client} recovery={false} onSaved={() => { void accept() }} />
     {busy && <p role="status">Activation de votre espace…</p>}
     {error && <p role="alert">{error}</p>}
@@ -346,10 +346,6 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
         const { data: invitationState, error: invitationError } = await client.rpc('my_independent_admin_state')
         if (invitationError) throw invitationError
         if (!active) return
-        if (['pending','active'].includes(invitationState) && assurance.currentLevel !== 'aal2') {
-          setVerified({ token, access: assurance.nextLevel === 'aal2' ? 'mfa' : 'enroll' })
-          return
-        }
         if (invitationState === 'pending') {
           setVerified({ token, access: 'invited' })
           return
@@ -408,7 +404,7 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
       if (error) throw error
       setInviteToken(undefined)
       setRetry(n => n + 1)
-    } catch { setMessage('Lien invalide, utilisé ou expiré. Demandez une nouvelle invitation.') }
+    } catch { setMessage('Ce lien a déjà été utilisé ou a expiré. Si vous avez déjà créé votre mot de passe, connectez-vous normalement. Sinon, reprenez l’inscription dans le navigateur initial ou demandez un nouveau lien.') }
     finally { setRedeeming(false) }
   }
 
@@ -419,15 +415,14 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
   const logout = <button type="button" className="text-button" disabled={signingOut} onClick={() => void signOut()}>{signingOut ? 'Déconnexion…' : 'Se déconnecter'}</button>
   if (session === undefined || recoveryPending) return <AuthPanel title="Vérification de la session"><p role="status">Chargement…</p></AuthPanel>
   if (inviteToken) return <AuthPanel title="Invitation administrateur">
-    <p>{session ? 'Déconnectez le compte actuel avant d’accepter cette invitation.' : 'Acceptez uniquement une invitation reçue directement du propriétaire.'}</p>
+    <p>{session ? 'Si vous avez déjà commencé votre inscription, continuez avec votre session actuelle. Pour accepter une invitation destinée à un autre compte, déconnectez-vous d’abord.' : 'Acceptez uniquement une invitation reçue directement du propriétaire.'}</p>
     <div style={{ display: 'grid', gap: 12, marginTop: 20 }}>
-      {session ? logout : <button type="button" style={{ background: '#2563eb', color: '#fff', border: '1px solid #2563eb', borderRadius: 12, padding: '14px 16px', minHeight: 48, fontWeight: 600 }} disabled={redeeming} onClick={() => void redeemInvitation()}>{redeeming ? 'Acceptation…' : 'Accepter l’invitation'}</button>}
+      {session ? <><button type="button" className="primary" onClick={() => { setInviteToken(undefined); setMessage(''); setRetry(n => n + 1) }}>Continuer avec mon compte actuel</button>{logout}</> : <button type="button" style={{ background: '#2563eb', color: '#fff', border: '1px solid #2563eb', borderRadius: 12, padding: '14px 16px', minHeight: 48, fontWeight: 600 }} disabled={redeeming} onClick={() => void redeemInvitation()}>{redeeming ? 'Acceptation…' : 'Accepter l’invitation'}</button>}
       <button type="button" style={{ background: '#fff', color: '#172235', border: '1px solid #fff', borderRadius: 12, padding: '14px 16px', minHeight: 48, fontWeight: 600 }} disabled={redeeming} onClick={() => setInviteToken(undefined)}>Annuler</button>
     </div>
     <p role="status">{message}</p>
   </AuthPanel>
   if (!session) return <Credentials client={client} initialMessage={message} />
-  if (access === 'enroll') return <AuthPanel title="Sécuriser votre compte"><p>La double authentification est obligatoire pour votre espace indépendant.</p><FactorForm client={client} enroll onVerified={() => setRetry(n => n + 1)} />{logout}</AuthPanel>
   if (access === 'invited') return <AuthPanel title="Créer votre espace"><AcceptInvitation client={client} onDone={() => setRetry(n => n + 1)} />{logout}</AuthPanel>
   if (access === 'mfa') {
     return <AuthPanel title="Double authentification"><FactorForm client={client} onVerified={() => setRetry(n => n + 1)} />{logout}<p role="status">{message}</p></AuthPanel>
@@ -454,7 +449,7 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
           <PasswordForm client={client} recovery={false} onSaved={() => {}} />
           {mfaConfigured
             ? <p>Double authentification activée.</p>
-            : <FactorForm client={client} enroll onVerified={() => setRetry(n => n + 1)} />}
+            : <><p>Double authentification facultative : activez-la pour renforcer la sécurité de votre compte.</p><FactorForm client={client} enroll onVerified={() => setRetry(n => n + 1)} /></>}
         </details>
         <PasskeySettings key={session.user.id} client={client} userId={session.user.id} />
         <AppLockSettings />

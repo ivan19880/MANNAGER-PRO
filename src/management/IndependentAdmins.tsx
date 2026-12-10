@@ -107,7 +107,7 @@ export function IndependentAdmins({ db }: { db: SupabaseClient }) {
     {listError && <p role="alert">Liste non actualisée : {listError} Réessayez.</p>}
     {items?.length === 0 && <p className="muted">Aucun administrateur invité.</p>}
     {items?.map(a => <article className="card stack" key={a.id}>
-      <div className="action-row"><strong className="grow">{a.name}</strong><span className={a.status==='active'?'green':a.status==='suspended'?'red':'orange'}>{statuses[a.status] ?? a.status}</span></div>
+      <div className="action-row"><strong className="grow">{a.name}</strong><span className={a.status==='active'?'green':a.status==='suspended'?'red':'orange'}>{a.status === 'pending' && a.last_sign_in_at ? 'Inscription en cours' : statuses[a.status] ?? a.status}</span></div>
       <small>{a.reference} · {a.email}</small>{a.phone && <small>{a.phone}</small>}
       <small>Création : {date(a.created_at)} · Dernière connexion : {date(a.last_sign_in_at)}</small>
       {a.status==='pending' && <small>Expiration : {date(a.expires_at)}</small>}
