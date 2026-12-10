@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import type { ReactNode, PointerEvent } from 'react'
+import type { CSSProperties, ReactNode, PointerEvent } from 'react'
 import { dashboardTotals } from './management/overview'
 import { doualaDateTime } from './domain/exact-times'
 import type { Overview } from './management/overview'
@@ -8,7 +8,7 @@ import { MessageCircle } from 'lucide-react'
 import { UpdatePrompt } from './push/UpdatePrompt'
 import { ReferenceIcon } from './ReferenceIcon'
 import { RecordLink, Tile } from './Interface'
-import { activeTab, activeTabIndex, currentRoute, parentRoute, tabs, tabWidths, tabGeometry, dragTabPosition, releaseTab, swipeIntent } from './navigation'
+import { activeTab, activeTabIndex, currentRoute, parentRoute, tabs, tabWidths, liquidLensGeometry, dragTabPosition, releaseTab, swipeIntent } from './navigation'
 
 function subscribeToNetwork(callback: () => void) {
   window.addEventListener('online', callback)
@@ -212,7 +212,8 @@ function LiquidNavigation({ route }: { route: string }) {
     setPressed(false)
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
   }
-  const geometry = tabGeometry(position ?? index)
+  const lens = liquidLensGeometry(position ?? index, pressed, position !== null)
+  const lensStyle = { '--lens-left': `${lens.left}%`, '--lens-right': `${lens.right}%`, '--lens-center': `${lens.center}%`, '--lens-lift': `${lens.lift}px`, '--lens-zoom': lens.zoom } as CSSProperties
   return <nav ref={nav} className="navigation liquid-navigation" aria-label="Navigation principale" style={{ gridTemplateColumns: tabWidths.map(width => `${width}%`).join(' ') }}
     data-dragging={position !== null ? 'true' : undefined}
     data-pressed={pressed ? 'true' : undefined}
@@ -224,11 +225,22 @@ function LiquidNavigation({ route }: { route: string }) {
       if (event.detail !== 0 && Date.now() < suppressClickUntil.current) { event.preventDefault(); event.stopPropagation() }
     }}
     onContextMenu={event => event.preventDefault()}>
-    <span className="liquid-navigation-track" aria-hidden="true"><span className="liquid-navigation-indicator" style={{ left: `${geometry.left}%`, width: `${geometry.width}%` }} /></span>
-    {tabs.map((tab,i) => <a key={tab.id} href={`#${tab.id}`} aria-label={tab.label} aria-current={activeTab(route) === tab.id ? 'page' : undefined}
-      data-preview={position !== null && Math.round(position) === i ? 'true' : undefined} draggable={false}>
+    {tabs.map(tab => <a key={tab.id} href={`#${tab.id}`} aria-label={tab.label} aria-current={activeTab(route) === tab.id ? 'page' : undefined} draggable={false}>
       <ReferenceIcon name={tab.icon} /><span>{tab.label}</span>
     </a>)}
+    {/* The blue copy is optical only. Its rounded clip moves with the glass,
+        so it recolors and magnifies exactly the portion underneath the lens. */}
+    <div className="liquid-navigation-track" style={lensStyle} aria-hidden="true">
+      <div className="liquid-navigation-indicator" />
+      <div className="liquid-navigation-optics">
+        <div className="liquid-navigation-copy" style={{ gridTemplateColumns: tabWidths.map(width => `${width}%`).join(' ') }}>
+          {tabs.map(tab => <div className="liquid-navigation-copy-item" key={tab.id}>
+            <ReferenceIcon name={tab.icon} /><span>{tab.label}</span>
+          </div>)}
+        </div>
+      </div>
+      <div className="liquid-navigation-rim" />
+    </div>
   </nav>
 }
 

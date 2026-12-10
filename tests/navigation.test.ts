@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { activeTabIndex, activeTab, parentRoute, tabs, swipePosition, swipeTabIndex, isHorizontalSwipe, tabGeometry, tabWidths, dragTabPosition, dragTabTarget, swipeIntent, releaseTab } from '../src/navigation.ts'
+import { activeTabIndex, activeTab, parentRoute, tabs, swipePosition, swipeTabIndex, isHorizontalSwipe, tabGeometry, tabWidths, dragTabPosition, dragTabTarget, swipeIntent, releaseTab, liquidLensGeometry } from '../src/navigation.ts'
 
 test('la capsule suit les cinq onglets principaux et leurs pages imbriquées', () => {
   tabs.forEach((tab,index) => assert.equal(activeTabIndex(tab.id), index))
@@ -64,4 +64,23 @@ test('Compte remplace Plus tout en préservant les routes et la navigation des r
   assert.equal(parentRoute('configuration'),'compte')
   assert.equal(parentRoute('compte'),undefined)
   assert.equal(tabs[releaseTab(3,30,360)]?.id,'compte')
+})
+
+test('la lentille garde la géométrie au repos et élargit progressivement sa zone optique', () => {
+  for (let i = 0; i < tabs.length; i++) {
+    const base = tabGeometry(i), idle = liquidLensGeometry(i, false, false)
+    assert.equal(idle.left, base.left)
+    assert.equal(idle.width, base.width)
+    assert.equal(idle.zoom,1)
+    assert.equal(idle.lift,0)
+    const held = liquidLensGeometry(i, true, false)
+    assert.ok(held.width > idle.width)
+    assert.ok(held.left >= 0 && held.right >= -1e-10)
+    assert.ok(held.zoom > 1 && held.lift > 0)
+  }
+  const crossing = liquidLensGeometry(1.5,true,true)
+  assert.ok(crossing.left < 36 && crossing.left + crossing.width > 36)
+  assert.ok(crossing.width > liquidLensGeometry(1.5,true,false).width)
+  assert.ok(crossing.zoom > 1.1)
+  assert.deepEqual(liquidLensGeometry(NaN,false,false),liquidLensGeometry(0,false,false))
 })

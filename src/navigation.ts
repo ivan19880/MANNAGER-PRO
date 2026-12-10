@@ -109,3 +109,18 @@ export function releaseTab(index: number, dx: number, trackWidth: number): numbe
   const target = dragTabTarget(index, dx, trackWidth)
   return target !== index ? target : Math.max(0, Math.min(tabs.length - 1, index + Math.sign(dx)))
 }
+
+/** Optical lens bounds, in percentages of the real navigation track.
+ *  The lens widens while held and stretches between adjacent tabs.
+ *  Keep its edges inside the track even on the first and last tab. */
+export function liquidLensGeometry(position: number, pressed: boolean, dragging: boolean) {
+  const bounded = Number.isFinite(position) ? Math.max(0, Math.min(tabs.length - 1, position)) : 0
+  const base = tabGeometry(bounded)
+  const middle = bounded - Math.floor(bounded)
+  const tension = dragging ? Math.sin(Math.PI * middle) : 0
+  const active = pressed || dragging
+  const width = Math.min(100, base.width * (active ? 1.16 : 1) + 5 * tension)
+  const center = base.left + base.width / 2
+  const left = Math.max(0, Math.min(100 - width, center - width / 2))
+  return { left, right: 100 - left - width, width, center, lift: active ? 4 + 2 * tension : 0, zoom: active ? 1.10 + .025 * tension : 1 }
+}
