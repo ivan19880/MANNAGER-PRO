@@ -33,7 +33,7 @@ before(async () => {
   for (const file of ['20261208213951_restrict_rls_event_trigger_execution.sql', '20261208224543_subscription_management.sql', '20261208224610_payments_and_renewals.sql', '20261209043248_automated_reminders.sql', '20261209043255_web_push.sql', '20261209055132_contact_history.sql', '20261209055137_administration_and_backups.sql', '20261209055143_exact_subscription_times.sql', '20261209110349_client_erasure.sql', '20261209114318_confirmed_client_trash_closure.sql', '20261210010000_whatsapp_templates.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'))
   }
-  await db.exec(await readFile(new URL('../supabase/migrations/20261210100000_client_numbering_per_organization.sql', import.meta.url), 'utf8'))
+  await db.exec(await readFile(new URL('../supabase/migrations/20261210084445_client_numbering_per_organization.sql', import.meta.url), 'utf8'))
   const { rows } = await db.query<{ id: string }>("select id from public.organizations where slug = 'streaming-by-ivanovich'")
   organization = rows[0]!.id
   for (const user of [admin, manager, outsider, otherAdmin]) {
