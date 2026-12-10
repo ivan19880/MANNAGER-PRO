@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePageRefresh } from '../use-page-refresh'
 import type { FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { message } from '../management/data'
@@ -42,19 +43,24 @@ export function PushSettings({ db, org }: { db: SupabaseClient; org: string }) {
   const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext
   const ready = supported && !install && Boolean(vapidPublicKey) && import.meta.env.PROD
 
+  const request = useRef(0)
+  const refreshDevices = useCallback(async () => {
+    const id = ++request.current
+    try {
+      const subscription = await browserSubscription()
+      const {data,error} = await db.rpc('manage_push_device', { target_org: org, action: 'list', details: { endpoint: subscription?.endpoint } })
+      if (error) throw error
+      if (id === request.current) setDevices(data as Device[])
+    } catch (error) {
+      if (id === request.current) setNotice(message(error))
+      throw error
+    }
+  },[db,org])
   useEffect(() => {
-    let active = true
-    void browserSubscription().then(subscription =>
-      db.rpc('manage_push_device', { target_org: org, action: 'list', details: { endpoint: subscription?.endpoint } }),
-    ).then(({ data, error }) => {
-      if (!active) return
-      if (error) setNotice(message(error))
-      else setDevices(data as Device[])
-    }).catch(() => {
-      if (active) setNotice('Impossible de charger les appareils.')
-    })
-    return () => { active = false }
-  }, [db, org, reload])
+    void refreshDevices().catch(() => {})
+    return () => { request.current++ }
+  }, [refreshDevices,reload])
+  usePageRefresh(async () => { if (busy) throw new Error('Opération en cours.'); await refreshDevices() })
 
   async function run(action: string, details: Record<string, unknown>) {
     const { error } = await db.rpc('manage_push_device', { target_org: org, action, details })

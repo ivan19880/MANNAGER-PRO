@@ -1,5 +1,6 @@
 import { DeleteControl } from './DeleteControl'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePageRefresh } from '../use-page-refresh'
 import type { FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { UserPlus, ShieldCheck } from 'lucide-react'
@@ -18,17 +19,21 @@ export function IndependentAdmins({ db }: { db: SupabaseClient }) {
   const [open, setOpen] = useState(false)
   const [link, setLink] = useState('')
   const [confirm, setConfirm] = useState<{ id: string; status: string; name: string }>()
+  const request = useRef(0)
   const reload = useCallback(async () => {
+    const id = ++request.current
     setLoading(true); setListError('')
     try {
       const { data, error } = await db.rpc('platform_admin_list').abortSignal(AbortSignal.timeout(15000))
       if (error) throw error
       if (!Array.isArray(data)) throw new Error('Réponse de liste invalide.')
-      setItems(data as Administrator[])
-    } catch (error) { setListError(message(error)) }
-    finally { setLoading(false) }
+      if (id === request.current) setItems(data as Administrator[])
+      return true
+    } catch (error) { if (id === request.current) setListError(message(error)); return false }
+    finally { if (id === request.current) setLoading(false) }
   }, [db])
-  useEffect(() => { const timer = window.setTimeout(() => void reload(), 0); return () => window.clearTimeout(timer) }, [reload])
+  useEffect(() => { const timer = window.setTimeout(() => void reload(), 0); return () => { window.clearTimeout(timer); request.current++ } }, [reload])
+  usePageRefresh(async () => { if (busy || !await reload()) throw new Error('Liste indisponible.') })
 
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

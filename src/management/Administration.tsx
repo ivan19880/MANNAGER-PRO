@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePageRefresh } from '../use-page-refresh'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { encryptBackup, openBackup } from '../domain/backup-crypto'
 import { doualaDateTime } from '../domain/exact-times'
@@ -32,17 +33,24 @@ export function Administration({ db, org, clients, subscriptions, periods, timeZ
   const [restore, setRestore] = useState<{ snapshot: unknown; counts: Record<string, number> }>()
   const [confirmation, setConfirmation] = useState('')
   const [draft, setDraft] = useState<{ rows: ImportClient[]; preview: ImportResult }>()
-  useEffect(() => {
+  const request = useRef(0)
+  const refreshAudit = useCallback(async () => {
     if (view !== 'journal') return
-    let active = true
-    void db.rpc('search_audit_log', { org, entity_filter: entity, term: filter, row_offset: page * auditPageSize })
-      .then(({data,error}) => {
-        if (!active) return
-        if (error) setStatus(message(error))
-        else setAudit(data as Audit[])
-      })
-    return () => { active = false }
-  },[db,org,revision,entity,filter,page,view])
+    const id = ++request.current
+    try {
+      const {data,error} = await db.rpc('search_audit_log', { org, entity_filter: entity, term: filter, row_offset: page * auditPageSize })
+      if (error) throw error
+      if (id === request.current) setAudit(data as Audit[])
+    } catch (error) {
+      if (id === request.current) setStatus(message(error))
+      throw error
+    }
+  },[db,org,entity,filter,page,view])
+  useEffect(() => {
+    void refreshAudit().catch(() => {})
+    return () => { request.current++ }
+  },[refreshAudit,revision])
+  usePageRefresh(async () => { if (busy) throw new Error('Opération en cours.'); await refreshAudit() })
 
   async function perform(work: () => Promise<void>) {
     if (busy || !navigator.onLine) return

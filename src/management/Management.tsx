@@ -1,7 +1,8 @@
 import { contactManager } from './ContactPicker'
 import { matchesClient, sortClients } from './client-order'
 import type { DeleteRecord } from './DeleteControl'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePageRefresh } from '../use-page-refresh'
 import { CheckCircle2, AlertCircle, X } from 'lucide-react'
 import { noticeDuration } from './operation-notice'
 import type { OperationNotice } from './operation-notice'
@@ -81,24 +82,33 @@ export function Management({ db, org, administrator, platformOwner = false, onli
   }, [data, online, clock, report, administrator])
   const locked = useRef(false)
 
-  useEffect(() => {
-    if (!online) return
-    let active = true
-    void load(db, org, administrator).then(result => {
-      if (active) {
-        setData(result)
-        report(overview(result, administrator))
-        setError('')
-      }
-    }).catch(problem => {
-      if (active) {
+  const request = useRef(0)
+  const refreshData = useCallback(async () => {
+    const id = ++request.current
+    try {
+      const result = await load(db, org, administrator)
+      if (id !== request.current) return
+      setData(result)
+      report(overview(result, administrator))
+      setError('')
+    } catch (problem) {
+      if (id === request.current) {
         setData(undefined)
         report(undefined)
         setError(message(problem))
       }
-    })
-    return () => { active = false }
-  }, [db, org, online, reload, administrator, report])
+      throw problem
+    }
+  }, [db, org, administrator, report])
+  useEffect(() => {
+    if (!online) return
+    void refreshData().catch(() => {})
+    return () => { request.current++ }
+  }, [online, reload, refreshData])
+  usePageRefresh(async () => {
+    if (locked.current) throw new Error('Une opération est en cours.')
+    await refreshData()
+  })
 
   async function mutate(work: () => Promise<unknown>, feedback = () => 'Modification enregistrée.') {
     if (locked.current || !navigator.onLine) { setNotice({ text: 'Une opération est en cours ou la connexion est indisponible.', tone: 'warning' }); return false }

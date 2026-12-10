@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePageRefresh } from '../use-page-refresh'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ScanFace, Trash2 } from 'lucide-react'
 import { accessKeys, passkeyErrorMessage } from './passkeys'
@@ -23,16 +24,24 @@ export function PasskeySettings({ client, userId }: { client: SupabaseClient; us
   const [name, setName] = useState('')
   const lock = useRef(false)
 
-  useEffect(() => {
+  const request = useRef(0)
+  const refreshKeys = useCallback(async () => {
     if (!open) return
-    let active = true
-    void client.auth.passkey.list().then(({data,error}) => {
-      if (!active) return
-      if (error) { setMessage(passkeyErrorMessage(error)); setLoaded(false); return }
-      setKeys(accessKeys(data)); setLoaded(true)
-    }).catch(error => { if (active) { setMessage(passkeyErrorMessage(error)); setLoaded(false) } })
-    return () => { active = false }
-  }, [open,client,userId])
+    const id = ++request.current
+    try {
+      const {data,error} = await client.auth.passkey.list()
+      if (error) throw error
+      if (id === request.current) { setKeys(accessKeys(data)); setLoaded(true) }
+    } catch (error) {
+      if (id === request.current) { setMessage(passkeyErrorMessage(error)); setLoaded(false) }
+      throw error
+    }
+  }, [open,client])
+  useEffect(() => {
+    void refreshKeys().catch(() => {})
+    return () => { request.current++ }
+  }, [refreshKeys,userId])
+  usePageRefresh(async () => { if (lock.current) throw new Error('Opération en cours.'); await refreshKeys() })
 
   async function run(action: () => Promise<void>, success: string) {
     if (lock.current) return

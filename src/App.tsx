@@ -4,7 +4,10 @@ import { dashboardTotals } from './management/overview'
 import { doualaDateTime } from './domain/exact-times'
 import type { Overview } from './management/overview'
 import { money } from './management/data'
-import { MessageCircle } from 'lucide-react'
+import { AlertCircle, CheckCircle2, MessageCircle, RefreshCw } from 'lucide-react'
+import { createRefreshRegistry, PULL_REFRESH_THRESHOLD } from './pull-refresh'
+import { PageRefreshContext } from './use-page-refresh'
+import { usePullRefresh } from './use-pull-refresh'
 import { UpdatePrompt } from './push/UpdatePrompt'
 import { ReferenceIcon } from './ReferenceIcon'
 import { RecordLink, Tile } from './Interface'
@@ -249,6 +252,8 @@ export function App({ account, accountSummary, accountActions, management }: { a
   const route = useSyncExternalStore(subscribeToRoute, currentRoute)
   const [summary, report] = useState<Overview>()
   const main = useRef<HTMLElement>(null)
+  const [registry] = useState(createRefreshRegistry)
+  const { distance, phase, refresh } = usePullRefresh(main, registry)
   const parent = parentRoute(route)
   const current = online ? summary : undefined
 
@@ -256,10 +261,15 @@ export function App({ account, accountSummary, accountActions, management }: { a
     if (main.current) main.current.scrollTop = 0
   }, [route])
 
-  return <div className="workspace">
+  const pulling = distance > 0 && phase !== 'refreshing'
+  const refreshText = pulling ? distance >= PULL_REFRESH_THRESHOLD ? 'Relâchez pour actualiser' : 'Tirez pour actualiser'
+    : phase === 'refreshing' ? 'Actualisation…' : phase === 'success' ? 'Données actualisées'
+      : phase === 'offline' ? 'Connexion indisponible. Réessayez.' : 'Actualisation impossible. Réessayez.'
+  return <PageRefreshContext.Provider value={registry}><div className="workspace">
     <a className="skip-link" href="#contenu" onClick={event => { event.preventDefault(); main.current?.focus() }}>Aller au contenu</a>
     <AppHeader online={online} session={account ? 'active' : 'setup'} notifications={management ? current?.unread ?? 0 : undefined} />
     <main ref={main} className="content-scroll" id="contenu" tabIndex={-1}>
+      <button type="button" className="refresh-accessible" disabled={phase === 'refreshing'} onClick={() => void refresh()}>Actualiser la page</button>
       <UpdatePrompt />
       {parent && <a className="back-link" href={`#${parent}`}><ReferenceIcon name="left" /> Retour</a>}
       {!online && <p className="offline-note">Vous êtes hors ligne.</p>}
@@ -272,5 +282,13 @@ export function App({ account, accountSummary, accountActions, management }: { a
     </main>
     <div className="liquid-navigation-scrim" aria-hidden="true" />
     <LiquidNavigation route={route} />
-  </div>
+    {(pulling || phase !== 'idle') && <div className="pull-refresh-layer" data-phase={pulling ? 'pulling' : phase}
+      style={{ '--pull-offset': pulling ? `${Math.max(0,distance-34)}px` : '8px' } as CSSProperties}>
+      <div className="pull-refresh-pill" role="status">
+        {pulling || phase === 'refreshing' ? <RefreshCw className={phase === 'refreshing' ? 'refresh-spin' : ''} size={20} aria-hidden="true" />
+          : phase === 'success' ? <CheckCircle2 size={20} aria-hidden="true" /> : <AlertCircle size={20} aria-hidden="true" />}
+        <span>{refreshText}</span>
+      </div>
+    </div>}
+  </div></PageRefreshContext.Provider>
 }
