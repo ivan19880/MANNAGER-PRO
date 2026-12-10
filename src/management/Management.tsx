@@ -1,6 +1,9 @@
 import { contactManager } from './ContactPicker'
 import type { DeleteRecord } from './DeleteControl'
 import { useEffect, useRef, useState } from 'react'
+import { CheckCircle2, AlertCircle, X } from 'lucide-react'
+import { noticeDuration } from './operation-notice'
+import type { OperationNotice } from './operation-notice'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { MenuRow } from '../Interface'
 import { ReferenceIcon } from '../ReferenceIcon'
@@ -54,7 +57,14 @@ export function Management({ db, org, administrator, platformOwner = false, onli
 }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof load>>>()
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<OperationNotice | null>(null)
+  useEffect(() => {
+    if (!notice) return
+    const duration = noticeDuration(notice.tone)
+    if (duration === null) return
+    const timer = window.setTimeout(() => setNotice(current => current === notice ? null : current), duration)
+    return () => window.clearTimeout(timer)
+  }, [notice])
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
   const [renewing, setRenewing] = useState<string | null>(null)
@@ -90,19 +100,20 @@ export function Management({ db, org, administrator, platformOwner = false, onli
   }, [db, org, online, reload, administrator, report])
 
   async function mutate(work: () => Promise<unknown>, feedback = () => 'Modification enregistrée.') {
-    if (locked.current || !navigator.onLine) { setNotice('Une opération est en cours ou la connexion est indisponible.'); return false }
+    if (locked.current || !navigator.onLine) { setNotice({ text: 'Une opération est en cours ou la connexion est indisponible.', tone: 'warning' }); return false }
     locked.current = true
     setBusy(true)
-    setNotice('')
+    setNotice(null)
     let persisted = false
     try {
       await work()
       persisted = true
       setReload(value => value + 1)
-      setNotice(feedback())
+      const text = feedback()
+      setNotice(text ? { text, tone: 'success' } : null)
       return true
     } catch (problem) {
-      setNotice(persisted ? 'Modification enregistrée. Actualisez les listes pour les remettre à jour.' : message(problem))
+      setNotice({ text: persisted ? 'Modification enregistrée. Actualisez les listes pour les remettre à jour.' : message(problem), tone: persisted ? 'warning' : 'error' })
       if (persisted) setReload(value => value + 1)
       return persisted
     } finally {
@@ -111,7 +122,12 @@ export function Management({ db, org, administrator, platformOwner = false, onli
     }
   }
 
-  if (route === 'compte') return <AccountMenu administrator={administrator} platformOwner={platformOwner} />
+  const toast = notice && <aside className="operation-toast" data-tone={notice.tone} aria-label="Retour de l’opération">
+    {notice.tone === 'success' ? <CheckCircle2 size={20} aria-hidden="true" /> : <AlertCircle size={20} aria-hidden="true" />}
+    <p role={notice.tone === 'error' ? 'alert' : 'status'}>{notice.text}</p>
+    <button type="button" aria-label="Fermer la notification" onClick={() => setNotice(null)}><X size={18} aria-hidden="true" /></button>
+  </aside>
+  if (route === 'compte') return <><AccountMenu administrator={administrator} platformOwner={platformOwner} />{toast}</>
   if (route === 'administrateurs') return platformOwner && online ? <IndependentAdmins db={db} /> : <p className="card muted">Accès réservé au propriétaire connecté.</p>
   if (!administrator && ['corbeille', 'depenses', 'nouvelle-depense', 'statistiques', 'journal', 'sauvegardes', 'regles-rappels', 'modeles-whatsapp'].includes(route)) {
     return <p className="card muted">Cette page est réservée au super administrateur.</p>
@@ -212,7 +228,7 @@ export function Management({ db, org, administrator, platformOwner = false, onli
     <button className="outline" type="button" onClick={() => setReload(value => value + 1)}>Actualiser les données</button>
   </div></>
   return <>
-    {notice && <p className="status-message" role="status">{notice}</p>}
+    {toast}
     {screen}
     {route === 'corbeille' && administrator && <ClientTrash clients={data.clients} busy={busy} restore={trash} purge={purge} />}
     {clientRoute && <Clients key={route} route={route} selection={clientSelection} {...data} administrator={administrator}

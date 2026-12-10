@@ -434,3 +434,24 @@ details > .business-detail { padding: 8px 13px 13px; }
 .app-lock-toggle[aria-checked="true"] .app-lock-toggle-track > span { transform:translateX(19px); }
 .app-lock-delay { display:grid; gap:8px; }
 .app-lock-delay select { width:100%; }
+
+/* Detached feedback: never part of the scrolling list or dashboard layout. */
+.operation-toast {
+  position: fixed; z-index: 5;
+  inset-inline-start: 50%; transform: translateX(-50%);
+  inset-block-end: calc(96px + env(safe-area-inset-bottom, 0px) + var(--ivn-keyboard-inset, 0px));
+  inline-size: min(calc(100% - 32px), 440px);
+  box-sizing: border-box; display: flex; align-items: center; gap: 10px;
+  background: #1b293c; border: 1px solid #3a4a61; border-radius: 16px;
+  padding: 10px 10px 10px 14px; color: var(--text);
+  box-shadow: 0 8px 28px #0007;
+  animation: operation-toast-enter 180ms ease-out;
+}
+.operation-toast > svg { flex: none; color: var(--green); }
+.operation-toast[data-tone="warning"] > svg { color: var(--orange); }
+.operation-toast[data-tone="error"] > svg { color: var(--red); }
+.operation-toast p { flex: 1; min-inline-size: 0; margin: 0; font-size: 13px; overflow-wrap: anywhere; max-block-size: 35vh; overflow-y: auto; }
+.operation-toast button { display: grid; place-items: center; flex: none; inline-size: 40px; block-size: 40px; color: var(--muted); border-radius: 10px; }
+html[data-ivn-keyboard] .operation-toast { inset-block-end: calc(72px + var(--ivn-keyboard-inset, 0px)); }
+@keyframes operation-toast-enter { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .operation-toast { animation: none; } }
