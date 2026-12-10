@@ -8,7 +8,7 @@ import { MessageCircle } from 'lucide-react'
 import { UpdatePrompt } from './push/UpdatePrompt'
 import { ReferenceIcon } from './ReferenceIcon'
 import { RecordLink, Tile } from './Interface'
-import { activeTab, activeTabIndex, currentRoute, parentRoute, tabs, tabWidths, tabGeometry, dragTabPosition, dragTabTarget, isHorizontalSwipe } from './navigation'
+import { activeTab, activeTabIndex, currentRoute, parentRoute, tabs, tabWidths, tabGeometry, dragTabPosition, releaseTab, swipeIntent } from './navigation'
 
 function subscribeToNetwork(callback: () => void) {
   window.addEventListener('online', callback)
@@ -105,59 +105,117 @@ function Dashboard({ summary }: { summary?: Overview }) {
   </>
 }
 
-type NavGesture = { pointer: number; x: number; y: number; index: number; trackWidth: number; dragging: boolean; vertical: boolean }
+type NavGesture = { pointer: number; x: number; y: number; index: number; trackWidth: number; intent: 'pending' | 'horizontal' | 'vertical' }
 
 function LiquidNavigation({ route }: { route: string }) {
   const index = activeTabIndex(route)
   const [position, setPosition] = useState<number | null>(null)
+  const nav = useRef<HTMLElement>(null)
   const gesture = useRef<NavGesture | null>(null)
-  const suppressClick = useRef(false)
+  const suppressClickUntil = useRef(0)
+  const selected = useRef(index)
+  useEffect(() => { selected.current = index }, [index])
+
+  // Safari/iOS: use native non-passive touch events. Pointer capture alone may
+  // lose the gesture when WebKit takes over scrolling or synthesizes a click.
+  useEffect(() => {
+    const element = nav.current
+    if (!element) return
+    let touch: NavGesture | null = null
+    function start(event: TouchEvent) {
+      if (event.touches.length !== 1) { touch = null; setPosition(null); return }
+      const finger = event.touches[0]
+      const width = element?.querySelector('.liquid-navigation-track')?.getBoundingClientRect().width ?? 0
+      if (!finger || !width) return
+      suppressClickUntil.current = 0
+      touch = { pointer: finger.identifier, x: finger.clientX, y: finger.clientY, index: selected.current, trackWidth: width, intent: 'pending' }
+    }
+    function move(event: TouchEvent) {
+      if (!touch) return
+      if (event.touches.length !== 1) { touch = null; setPosition(null); return }
+      const finger = Array.from(event.touches).find(item => item.identifier === touch?.pointer)
+      if (!finger) return
+      const dx = finger.clientX - touch.x, dy = finger.clientY - touch.y
+      if (touch.intent === 'pending') touch.intent = swipeIntent(dx,dy)
+      if (touch.intent !== 'horizontal') return
+      if (event.cancelable) event.preventDefault()
+      suppressClickUntil.current = Date.now() + 700
+      setPosition(dragTabPosition(touch.index,dx,touch.trackWidth))
+    }
+    function finish(event: TouchEvent) {
+      if (!touch) return
+      const finger = Array.from(event.changedTouches).find(item => item.identifier === touch?.pointer)
+      if (!finger) return
+      const g = touch
+      touch = null
+      const dx = finger.clientX - g.x, dy = finger.clientY - g.y
+      if (g.intent === 'horizontal' || (g.intent === 'pending' && swipeIntent(dx,dy) === 'horizontal')) {
+        if (event.cancelable) event.preventDefault()
+        suppressClickUntil.current = Date.now() + 700
+        const target = tabs[releaseTab(g.index,dx,g.trackWidth)]
+        if (target && target.id !== tabs[g.index]?.id) {
+          selected.current = releaseTab(g.index,dx,g.trackWidth)
+          window.location.hash = target.id
+        }
+      }
+      setPosition(null)
+    }
+    function cancel() { touch = null; setPosition(null) }
+    element.addEventListener('touchstart',start,{ passive: true })
+    element.addEventListener('touchmove',move,{ passive: false })
+    element.addEventListener('touchend',finish,{ passive: false })
+    element.addEventListener('touchcancel',cancel)
+    return () => {
+      element.removeEventListener('touchstart',start)
+      element.removeEventListener('touchmove',move)
+      element.removeEventListener('touchend',finish)
+      element.removeEventListener('touchcancel',cancel)
+    }
+  }, [])
+
   function pointerDown(event: PointerEvent<HTMLElement>) {
-    if (!event.isPrimary || event.button !== 0 || gesture.current) return
-    suppressClick.current = false
-    const track = event.currentTarget.querySelector('.liquid-navigation-track')
-    const width = track?.getBoundingClientRect().width ?? 0
+    if (event.pointerType === 'touch' || !event.isPrimary || event.button !== 0 || gesture.current) return
+    suppressClickUntil.current = 0
+    const width = event.currentTarget.querySelector('.liquid-navigation-track')?.getBoundingClientRect().width ?? 0
     if (!width) return
-    gesture.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, index, trackWidth: width, dragging: false, vertical: false }
+    gesture.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, index, trackWidth: width, intent: 'pending' }
   }
   function pointerMove(event: PointerEvent<HTMLElement>) {
     const g = gesture.current
-    if (!g || g.pointer !== event.pointerId || g.vertical) return
+    if (!g || g.pointer !== event.pointerId || g.intent === 'vertical') return
     const dx = event.clientX - g.x, dy = event.clientY - g.y
-    if (!g.dragging) {
-      if (Math.abs(dy) >= 9 && Math.abs(dy) >= Math.abs(dx)) { g.vertical = true; return }
-      if (!isHorizontalSwipe(dx, dy)) return
-      g.dragging = true
-      suppressClick.current = true
-      event.currentTarget.setPointerCapture(event.pointerId)
+    if (g.intent === 'pending') {
+      g.intent = swipeIntent(dx,dy)
+      if (g.intent === 'horizontal') event.currentTarget.setPointerCapture(event.pointerId)
     }
-    setPosition(dragTabPosition(g.index, dx, g.trackWidth))
+    if (g.intent !== 'horizontal') return
+    suppressClickUntil.current = Date.now() + 700
+    setPosition(dragTabPosition(g.index,dx,g.trackWidth))
   }
   function pointerEnd(event: PointerEvent<HTMLElement>, cancelled: boolean) {
     const g = gesture.current
     if (!g || g.pointer !== event.pointerId) return
     gesture.current = null
     const dx = event.clientX - g.x, dy = event.clientY - g.y
-    const dragged = g.dragging || (!g.vertical && isHorizontalSwipe(dx,dy))
-    if (!cancelled && dragged) {
-      suppressClick.current = true
-      const next = dragTabTarget(g.index, dx, g.trackWidth)
-      const target = tabs[next]
-      if (target && next !== g.index) window.location.hash = target.id
+    if (!cancelled && (g.intent === 'horizontal' || (g.intent === 'pending' && swipeIntent(dx,dy) === 'horizontal'))) {
+      suppressClickUntil.current = Date.now() + 700
+      const target = tabs[releaseTab(g.index,dx,g.trackWidth)]
+      if (target && target.id !== tabs[g.index]?.id) window.location.hash = target.id
     }
     setPosition(null)
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
   }
   const geometry = tabGeometry(position ?? index)
-  return <nav className="navigation liquid-navigation" aria-label="Navigation principale" style={{ gridTemplateColumns: tabWidths.map(width => `${width}%`).join(' ') }}
+  return <nav ref={nav} className="navigation liquid-navigation" aria-label="Navigation principale" style={{ gridTemplateColumns: tabWidths.map(width => `${width}%`).join(' ') }}
     data-dragging={position !== null ? 'true' : undefined}
     onPointerDown={pointerDown} onPointerMove={pointerMove}
     onPointerUp={event => pointerEnd(event,false)} onPointerCancel={event => pointerEnd(event,true)}
     onLostPointerCapture={event => pointerEnd(event,true)}
-    onPointerLeave={event => { if (!gesture.current?.dragging) pointerEnd(event,true) }}
+    onPointerLeave={event => { if (gesture.current?.intent !== 'horizontal') pointerEnd(event,true) }}
     onClickCapture={event => {
-      if (event.detail !== 0 && suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false }
-    }}>
+      if (event.detail !== 0 && Date.now() < suppressClickUntil.current) { event.preventDefault(); event.stopPropagation() }
+    }}
+    onContextMenu={event => event.preventDefault()}>
     <span className="liquid-navigation-track" aria-hidden="true"><span className="liquid-navigation-indicator" style={{ left: `${geometry.left}%`, width: `${geometry.width}%` }} /></span>
     {tabs.map((tab,i) => <a key={tab.id} href={`#${tab.id}`} aria-label={tab.label} aria-current={activeTab(route) === tab.id ? 'page' : undefined}
       data-preview={position !== null && Math.round(position) === i ? 'true' : undefined} draggable={false}>

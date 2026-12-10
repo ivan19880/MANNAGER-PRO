@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { activeTabIndex, tabs, swipePosition, swipeTabIndex, isHorizontalSwipe, tabGeometry, tabWidths, dragTabPosition, dragTabTarget } from '../src/navigation.ts'
+import { activeTabIndex, tabs, swipePosition, swipeTabIndex, isHorizontalSwipe, tabGeometry, tabWidths, dragTabPosition, dragTabTarget, swipeIntent, releaseTab } from '../src/navigation.ts'
 
 test('la capsule suit les cinq onglets principaux et leurs pages imbriquées', () => {
   tabs.forEach((tab,index) => assert.equal(activeTabIndex(tab.id), index))
@@ -42,4 +42,16 @@ test('la capsule adapte sa largeur aux libellés et suit le doigt selon les cent
   assert.equal(dragTabTarget(2,69,300),3)
   assert.equal(dragTabTarget(4,100,300),4)
   assert.equal(dragTabTarget(2,8,300),2)
+})
+
+test('gestes courts iPhone : glissement horizontal, pas de changement lors d’un toucher', () => {
+  assert.equal(swipeIntent(6,1),'horizontal')
+  assert.equal(swipeIntent(1,8),'vertical')
+  assert.equal(swipeIntent(3,2),'pending')
+  assert.equal(releaseTab(0,12,360),1)
+  assert.equal(releaseTab(1,-12,360),0)
+  assert.equal(releaseTab(1,5,360),1)
+  assert.equal(releaseTab(0,-50,360),0)
+  assert.equal(releaseTab(4,50,360),4)
+  assert.equal(releaseTab(0,140,360),2)
 })

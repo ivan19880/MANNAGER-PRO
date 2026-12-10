@@ -85,9 +85,19 @@ p { margin-block-end: 12px; }
   display: grid; grid-template-columns: 18% 18% 24% 22% 18%;
   margin: 0 max(3px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(3px, env(safe-area-inset-left));
   padding: 4px;
-  background: transparent; border: 0; box-shadow: none;
-  touch-action: pan-y; user-select: none; -webkit-user-select: none;
+  border: 1px solid rgba(214,229,255,.23); border-radius: 34px;
+  background: #172235;
+  box-shadow: 0 8px 26px #0007, 0 1px 2px #0005, inset 0 1px 0 rgba(238,245,255,.18), inset 0 -1px 0 #0005;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .liquid-navigation {
+    background: linear-gradient(158deg, rgba(211,228,255,.13), rgba(118,151,206,.035) 48%, rgba(8,15,29,.14)), rgba(16,24,41,.78);
+    -webkit-backdrop-filter: blur(24px) saturate(175%);
+    backdrop-filter: blur(24px) saturate(175%);
+  }
+}
+.liquid-navigation :is(a, svg, span) { touch-action: none; -webkit-touch-callout: none; }
 .liquid-navigation-track {
   position: absolute; inset: 4px; z-index: -1; pointer-events: none;
 }
@@ -120,16 +130,17 @@ p { margin-block-end: 12px; }
 .navigation a[aria-current="page"], .navigation a[data-preview="true"] { color: #f1f7ff; font-weight: 650; }
 .liquid-navigation[data-dragging="true"] a[aria-current="page"]:not([data-preview="true"]) { color: #b9c6d8; font-weight: 400; }
 .navigation a[aria-current="page"] .reference-icon { stroke-width: 2.25; }
-.navigation a:active { transform: scale(.92); }
+.navigation:not([data-dragging='true']) a:active { transform: scale(.96); }
 .navigation a:focus-visible { outline-offset: -3px; }
 html[data-ivn-keyboard] .navigation { margin-block-end: 4px; padding-block: 4px; }
 html[data-ivn-keyboard] .navigation a { min-block-size: 44px; padding-block: 3px; }
 html[data-ivn-keyboard] .workspace:not(.auth-workspace) > .content-scroll { padding-block-end: 72px; scroll-padding-block-end: 68px; }
 @media (prefers-reduced-motion: reduce) {
   .liquid-navigation-indicator, .navigation a { transition: none; }
-  .navigation a:active { transform: none; }
+  .navigation:not([data-dragging='true']) a:active { transform: none; }
 }
 @media (prefers-reduced-transparency: reduce) {
+  .liquid-navigation { background: #172235; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .liquid-navigation-indicator::before { background: #35465e; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 

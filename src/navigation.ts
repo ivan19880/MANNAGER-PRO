@@ -94,3 +94,16 @@ export function dragTabTarget(index: number, deltaX: number, trackWidth: number)
   if (Math.abs(deltaX) < 18 || Math.abs(difference) < .28) return index
   return Math.max(0, Math.min(tabs.length - 1, index + Math.sign(difference) * Math.max(1, Math.round(Math.abs(difference)))))
 }
+
+// Touch and mouse share the same directional intent and release threshold.
+export function swipeIntent(dx: number, dy: number): 'horizontal' | 'vertical' | 'pending' {
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return 'pending'
+  if (Math.abs(dx) >= Math.abs(dy) * 1.15) return 'horizontal'
+  if (Math.abs(dy) >= Math.abs(dx) * 1.3) return 'vertical'
+  return 'pending'
+}
+export function releaseTab(index: number, dx: number, trackWidth: number): number {
+  if (!Number.isFinite(dx) || !Number.isFinite(trackWidth) || trackWidth <= 0 || Math.abs(dx) < 12) return index
+  const target = dragTabTarget(index, dx, trackWidth)
+  return target !== index ? target : Math.max(0, Math.min(tabs.length - 1, index + Math.sign(dx)))
+}
