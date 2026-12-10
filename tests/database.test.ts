@@ -740,10 +740,13 @@ test('suppression confirmée : permissions, isolation, dépendances et révocati
 test('chaque espace démarre à IVN-000001 sans partager le compteur', async () => {
   const first = await db.query<{reference:string}>('select reference from public.clients where id=$1',[client])
   assert.equal(first.rows[0]?.reference,'IVN-000001')
+  const freshOrg = '00000000-1000-4000-8000-000000000099'
+  await db.query("insert into public.organizations(id,slug,name) values ($1,'test-numbering','Numérotation fictive')",[freshOrg])
+  await db.query("insert into public.memberships(organization_id,user_id,role) values ($1,$2,'super_admin')",[freshOrg,otherAdmin])
   await asUser(otherAdmin, async () => {
-    const firstOther = await db.query<{reference:string}>(`insert into public.clients(organization_id,full_name,phone) values ($1,'Autre client test','699000001') returning reference`,[otherOrg])
+    const firstOther = await db.query<{reference:string}>(`insert into public.clients(organization_id,full_name,phone) values ($1,'Autre client test','699000001') returning reference`,[freshOrg])
     assert.equal(firstOther.rows[0]?.reference,'IVN-000001')
-    const secondOther = await db.query<{reference:string}>(`insert into public.clients(organization_id,full_name,phone) values ($1,'Autre client test 2','699000099') returning reference`,[otherOrg])
+    const secondOther = await db.query<{reference:string}>(`insert into public.clients(organization_id,full_name,phone) values ($1,'Autre client test 2','699000099') returning reference`,[freshOrg])
     assert.equal(secondOther.rows[0]?.reference,'IVN-000002')
     await assert.rejects(db.query('select * from private.client_reference_counters'),{code:'42501'})
     assert.equal((await db.query('select * from public.clients where organization_id=$1',[organization])).rows.length,0)
