@@ -3,8 +3,7 @@ import type { FormEvent, ReactNode } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { ShieldCheck, ScanFace } from 'lucide-react'
 import { PasskeySettings, supportsPasskeys } from './PasskeySettings'
-import { AppLockBoundary, AppLockSettings } from './AppLock'
-import { LockKeyhole } from 'lucide-react'
+import { AppLockAction, AppLockBoundary, AppLockSettings } from './AppLock'
 import { passkeyErrorMessage } from './passkeys'
 import { App, AppHeader } from '../App'
 import { ReferenceIcon } from '../ReferenceIcon'
@@ -448,7 +447,7 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
 
   return (
     <AppLockBoundary key={organization + ':' + session.user.id} userId={session.user.id} organization={organization} onSignOut={signOut} signingOut={signingOut} signOutMessage={message}>
-    {lock => <App key={organization + ':' + session.user.id} accountSummary={<div className="card account-overview"><span className="account-avatar"><ReferenceIcon name="user" /></span><div className="grow"><strong>{platformOwner ? 'Propriétaire de la plateforme' : role === 'super_admin' ? 'Administrateur indépendant' : 'Gestionnaire'}</strong><small>{session.user.email}</small></div></div>} accountActions={<div className="account-logout-section">{lock.enabled && <button type="button" className="menu-row account-lock-action" onClick={lock.lockNow}><LockKeyhole size={20} aria-hidden="true"/><span className="grow">Verrouiller l’application</span></button>}<button type="button" className="menu-row account-logout" disabled={signingOut} onClick={() => void signOut()}><ReferenceIcon name="logout" /><span className="grow">{signingOut ? 'Déconnexion…' : 'Se déconnecter'}</span></button>{message && <p role="status" className="red">{message}</p>}</div>} management={(online, report, route) => <Suspense fallback={<p role="status">Chargement des données métier…</p>}><Management key={organization} db={client} org={organization} administrator={role === 'super_admin'} platformOwner={platformOwner} online={online} report={report} route={route} /></Suspense>} account={
+    <App key={organization + ':' + session.user.id} accountSummary={<div className="card account-overview"><span className="account-avatar"><ReferenceIcon name="user" /></span><div className="grow"><strong>{platformOwner ? 'Propriétaire de la plateforme' : role === 'super_admin' ? 'Administrateur indépendant' : 'Gestionnaire'}</strong><small>{session.user.email}</small></div></div>} accountActions={<div className="account-logout-section"><AppLockAction /><button type="button" className="menu-row account-logout" disabled={signingOut} onClick={() => void signOut()}><ReferenceIcon name="logout" /><span className="grow">{signingOut ? 'Déconnexion…' : 'Se déconnecter'}</span></button>{message && <p role="status" className="red">{message}</p>}</div>} management={(online, report, route) => <Suspense fallback={<p role="status">Chargement des données métier…</p>}><Management key={organization} db={client} org={organization} administrator={role === 'super_admin'} platformOwner={platformOwner} online={online} report={report} route={route} /></Suspense>} account={
       <div className="account-section">
         <p>{platformOwner ? 'Propriétaire de la plateforme' : role === 'super_admin' ? 'Administrateur indépendant' : 'Gestionnaire'} · {session.user.email}</p>
         <details><summary>Mot de passe et sécurité</summary>
@@ -458,11 +457,11 @@ function ConnectedApp({ client }: { client: SupabaseClient }) {
             : <FactorForm client={client} enroll onVerified={() => setRetry(n => n + 1)} />}
         </details>
         <PasskeySettings key={session.user.id} client={client} userId={session.user.id} />
-        <AppLockSettings controls={lock} />
+        <AppLockSettings />
         {logout}
         <p role="status">{message}</p>
       </div>
-    } />}
+    } />
     </AppLockBoundary>
   )
 }

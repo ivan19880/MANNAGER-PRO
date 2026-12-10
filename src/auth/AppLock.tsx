@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { LockKeyhole, ScanFace } from 'lucide-react'
 import { AppHeader } from '../App'
@@ -16,9 +16,13 @@ type LockControls = {
   lockNow: () => void
 }
 
+const LockContext = createContext<LockControls | null>(null)
+
 async function verifyPasskey(userId: string) {
   const verification = appLockVerificationClient()
   let signedIn = false
+  let failure: unknown
+  let failed = false
   try {
     const { data, error } = await verification.auth.signInWithPasskey()
     if (error) throw error
@@ -29,13 +33,16 @@ async function verifyPasskey(userId: string) {
     if (!sameVerifiedAccount(userId, result.data.user?.id, data.session.user.id)) {
       throw Object.assign(new Error('Compte différent.'), { code: 'app_lock_wrong_account' })
     }
-  } finally {
-    // Only revoke the temporary session, never the persistent app session.
-    if (signedIn) {
-      const { error } = await verification.auth.signOut({ scope: 'local' })
-      if (error) throw error
-    }
+  } catch (error) {
+    failed = true
+    failure = error
   }
+  // Only revoke the temporary session, never the persistent app session.
+  if (signedIn) {
+    const { error } = await verification.auth.signOut({ scope: 'local' })
+    if (error) throw error
+  }
+  if (failed) throw failure
 }
 
 export function AppLockBoundary({ userId, organization, onSignOut, signingOut, signOutMessage, children }: {
@@ -44,7 +51,7 @@ export function AppLockBoundary({ userId, organization, onSignOut, signingOut, s
   onSignOut: () => Promise<void>
   signingOut: boolean
   signOutMessage: string
-  children: (controls: LockControls) => ReactNode
+  children: ReactNode
 }) {
   const storageKey = appLockKey(userId, organization)
   const [enabled, setEnabled] = useState(() => {
@@ -57,7 +64,7 @@ export function AppLockBoundary({ userId, organization, onSignOut, signingOut, s
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const operation = useRef(false)
-  const lastActivity = useRef(Date.now())
+  const lastActivity = useRef(0)
 
   useEffect(() => {
     if (!enabled || locked) return
@@ -128,7 +135,7 @@ export function AppLockBoundary({ userId, organization, onSignOut, signingOut, s
     lockNow: () => { if (enabled && !operation.current) { setMessage(''); setLocked(true) } },
   }
 
-  if (!locked) return children(controls)
+  if (!locked) return <LockContext.Provider value={controls}>{children}</LockContext.Provider>
   // Unmount the business workspace while locked; no client data are rendered.
   return <div className="workspace auth-workspace">
     <AppHeader online={navigator.onLine} session="active" />
@@ -149,7 +156,15 @@ export function AppLockBoundary({ userId, organization, onSignOut, signingOut, s
   </div>
 }
 
-export function AppLockSettings({ controls }: { controls: LockControls }) {
+export function AppLockAction() {
+  const controls = useContext(LockContext)
+  if (!controls?.enabled) return null
+  return <button type="button" className="menu-row account-lock-action" disabled={controls.busy} onClick={controls.lockNow}><LockKeyhole size={20} aria-hidden="true"/><span className="grow">Verrouiller l’application</span></button>
+}
+
+export function AppLockSettings() {
+  const controls = useContext(LockContext)
+  if (!controls) return null
   return <details>
     <summary><LockKeyhole size={20} aria-hidden="true" /> Verrouillage Face ID</summary>
     <div className="passkey-settings">
