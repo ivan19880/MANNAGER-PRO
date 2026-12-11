@@ -1,3 +1,4 @@
+-- Legacy bootstrap only. For existing production jobs use activate-immediate-push.sql instead.
 -- Only on the verified dedicated Supabase project after explicit approval.
 -- Vault must already contain uniquely named ivanovich_push_function_url and ivanovich_push_cron_secret.
 -- Do not paste the secret into this file, GitHub or a SQL command history.

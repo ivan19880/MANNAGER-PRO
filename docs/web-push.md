@@ -2,7 +2,7 @@
 
 Le manifeste permet une installation en mode autonome. Le Service Worker reçoit les événements Push et ouvre uniquement une route interne après connexion. Il affiche une page hors ligne pour les navigations échouées et ne met en cache aucune donnée métier, réponse API ou session.
 
-Dans **Compte et sécurité → Gérer mes notifications Push**, l’abonnement est demandé après un clic. Chaque compte peut enregistrer ses appareils, les activer, les retirer et gérer les types de rappels reçus. Les détails sur l’écran verrouillé sont masqués par défaut. Le bouton de test ajoute un envoi à la file. Le dernier état technique est accessible dans la fiche de l’appareil.
+Dans **Compte et sécurité → Gérer mes notifications Push**, l’abonnement est demandé après un clic. Chaque compte peut enregistrer ses appareils, les activer, les retirer et gérer les types de rappels reçus. Les détails sur l’écran verrouillé sont masqués par défaut. Le bouton de test enregistre un envoi et demande immédiatement son traitement. Le dernier état technique est accessible dans la fiche de l’appareil.
 
 Le Cron PostgreSQL crée les événements. Le serveur Edge revendique au plus huit envois par invocation, avec un bail, quatre tentatives au maximum, traitement du statut 429 et purge des coordonnées Push après une réponse 404 ou 410. Les rappels J-7, J-2 et J-0 restent configurables via la phase 5. Les échecs du téléphone ne retirent pas la notification du centre interne. Le statut « accepté » indique que le service Push a accepté l’envoi. iOS et le réseau déterminent l’affichage et le délai.
 
@@ -12,7 +12,7 @@ Sur `cqwlrlzhcphtygoctvvx`, le secret Cron et la paire VAPID sont générés par
 
 ## Cron
 
-Sur le seul projet dédié, `scripts/activate-reminder-cron.sql` alimente le centre toutes les cinq minutes et `scripts/activate-push-cron.sql` déclenche la fonction Edge à la minute suivante. Vérifier les exécutions dans Cron et le résultat technique de l’appareil. Le rythme représente au plus 8 928 invocations Edge par mois de 31 jours, dans le quota Free de 500 000. [Limites Edge](https://supabase.com/docs/guides/functions/limits) · [Quota](https://supabase.com/docs/guides/functions/pricing)
+Sur le seul projet dédié, après les scripts d’amorçage, `scripts/activate-immediate-push.sql` réunit la publication et la demande d’envoi au début de chaque minute. La requête HTTP part après validation de la transaction et uniquement si des envois sont prêts. Les tests déclenchent aussi une demande immédiate après validation de leur transaction ; le cycle minute sert de reprise. Le maximum régulier est 44 640 invocations Edge par mois de 31 jours, plus les tests, dans le quota Free de 500 000 sous réserve de la consommation totale. Les baux, les limites de tentatives et les règles de confidentialité ne changent pas. La réception à la seconde exacte n’est pas garantie par le réseau ou iOS. [Limites Edge](https://supabase.com/docs/guides/functions/limits) · [Quota](https://supabase.com/docs/guides/functions/pricing)
 
 ## Aperçu HTTPS privé par authentification
 

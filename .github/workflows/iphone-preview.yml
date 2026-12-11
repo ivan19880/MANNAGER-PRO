@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.repository == 'ivan19880/ivanovich-subscription-manager'
+    if: github.repository_id == '1488999212' && github.repository == 'ivan19880/MANNAGER-PRO'
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
