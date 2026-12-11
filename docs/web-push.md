@@ -21,3 +21,7 @@ Le Worker provisoire porte le nom distinct `ivanovich-subscription-manager-iphon
 ## Valider sur iPhone
 
 Sous iOS 16.4 ou ultérieur, ouvrir l’URL HTTPS dans Safari, choisir **Partager → Sur l’écran d’accueil**, puis lancer l’application depuis cette icône. Se connecter, activer les notifications depuis les paramètres de l’appareil et mettre un test en file. Fermer l’application, verrouiller l’iPhone et éteindre l’ordinateur. Vérifier la réception puis le lien depuis la notification. Répéter avec un vrai rappel dû dans la fenêtre de test. La connexion Internet de l’iPhone, le serveur actif et les autorisations iOS restent nécessaires. [Web Push sous iOS et iPadOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+
+## Affichage iOS renforcé
+
+Le transport envoie aussi la structure Web Push déclarative (web_push: 8030) avec URL locale validée, titre, corps et silent:false. Les champs historiques sont conservés pour les anciens Service Workers. Le header Urgency: high demande une livraison prioritaire, sans contourner Concentration ni garantir la réception. Aucun changement des clés VAPID ou des appareils. La durée de validité et les règles de confidentialité restent inchangées. Un test sur l’iPhone est indispensable : le statut accepté du serveur ne prouve pas l’affichage.

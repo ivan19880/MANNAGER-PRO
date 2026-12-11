@@ -1,4 +1,4 @@
-import { allowedEndpoint, notificationData, retryAfterSeconds, sendPush } from './transport.ts'
+import { allowedEndpoint, notificationData, pushMessage, retryAfterSeconds, sendPush } from './transport.ts'
 import type { Delivery } from './transport.ts'
 
 function expect(value: unknown, expected: unknown) {
@@ -41,6 +41,7 @@ Deno.test('Deno encrypts a private notification and signs VAPID for Apple Push',
     const request = new Request(url, init)
     expect(request.method, 'POST')
     expect(request.headers.get('Content-Encoding'), 'aes128gcm')
+    expect(request.headers.get('Urgency'), 'high')
     expect(request.headers.get('Topic'), item.id.replaceAll('-', ''))
     const signature = request.headers.get('Authorization') ?? ''
     const match = signature.match(/t=([^, ]+),\s*k=([^, ]+)/)
@@ -74,4 +75,18 @@ Deno.test('Rappel détaillé à Douala, urgence et confidentialité', () => {
   expect(notificationData(data,Date.parse(data.deadline_at!)).title,'Abonnement expiré')
   expect(notificationData({...data,hide_details:true},now).body.includes('Jean'),false)
   expect(detailed.route,'#abonnement-SUB-000021')
+})
+
+Deno.test('Web Push déclaratif et compatibilité avec les anciens Service Workers', () => {
+  const item = { id:'fixture', reference:'SUB-000021', hide_details:true, test_id:null, customer_name:'Confidentiel' } as Delivery
+  const data = pushMessage(item)
+  expect(data.web_push,8030)
+  expect(data.notification.title,data.title)
+  expect(data.notification.body,data.body)
+  expect(data.notification.silent,false)
+  expect(data.notification.navigate,'https://ivanovich-subscription-manager-iphone.ivanovich-subscriptions-ivn19880.workers.dev/#abonnement-SUB-000021')
+  expect(JSON.stringify(data).includes('Confidentiel'),false)
+  const test = pushMessage({...item,reference:'https://example.invalid',test_id:'fixture'})
+  expect(test.notification.navigate,'https://ivanovich-subscription-manager-iphone.ivanovich-subscriptions-ivn19880.workers.dev/#notifications')
+  expect(test.route,'#notifications')
 })

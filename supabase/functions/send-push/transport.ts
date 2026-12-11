@@ -60,6 +60,23 @@ export function notificationData(item: Delivery, now = Date.now()) {
   }
 }
 
+// The existing flat payload is retained for older service workers.
+export function pushMessage(item: Delivery, now = Date.now()) {
+  const data = notificationData(item, now)
+  return {
+    ...data,
+    web_push: 8030,
+    notification: {
+      title: data.title,
+      body: data.body,
+      tag: data.tag,
+      lang: 'fr',
+      silent: false,
+      navigate: new URL('/' + data.route, 'https://ivanovich-subscription-manager-iphone.ivanovich-subscriptions-ivn19880.workers.dev').href,
+    },
+  }
+}
+
 export function retryAfterSeconds(value: string | null, now: number): number | null {
   if (!value) return null
   const seconds = /^\d+$/.test(value) ? Number(value) : Math.ceil((Date.parse(value) - now) / 1000)
@@ -75,7 +92,7 @@ export async function sendPush(item: Delivery, vapid: VapidKeys, transport: type
   let payload: RequestInit
   try {
     payload = await buildPushPayload({
-      data: JSON.stringify(notificationData(item)), options: { ttl, topic: item.id.replaceAll('-', '').slice(0, 32) },
+      data: JSON.stringify(pushMessage(item, now)), options: { ttl, topic: item.id.replaceAll('-', '').slice(0, 32) },
     }, {
       endpoint: item.endpoint, expirationTime: null,
       keys: { p256dh: item.p256dh, auth: item.auth_key },
@@ -85,8 +102,10 @@ export async function sendPush(item: Delivery, vapid: VapidKeys, transport: type
   }
 
   try {
+    const headers = new Headers(payload.headers)
+    headers.set('Urgency', 'high')
     const response = await transport(item.endpoint, {
-      ...payload, signal: AbortSignal.timeout(8000), redirect: 'error',
+      ...payload, headers, signal: AbortSignal.timeout(8000), redirect: 'error',
     })
     // The response body is not needed and must not appear in logs.
     if (response.body) await response.body.cancel().catch(() => undefined)
