@@ -90,3 +90,22 @@ Deno.test('Web Push déclaratif et compatibilité avec les anciens Service Worke
   expect(test.notification.navigate,'https://ivanovich-subscription-manager-iphone.ivanovich-subscriptions-ivn19880.workers.dev/#notifications')
   expect(test.route,'#notifications')
 })
+
+Deno.test('Ten simultaneous reminders start in two five-second waves, all retained', async () => {
+  const { dispatchInWaves, waveDelay } = await import('./waves.ts')
+  const delays: number[] = []
+  const sent: number[] = []
+  const results = await dispatchInWaves(Array.from({length:10},(_,i)=>i), async item => {
+    sent.push(item)
+    return item
+  }, async ms => { delays.push(ms) })
+  expect(waveDelay(0),0)
+  expect(waveDelay(4),0)
+  expect(waveDelay(5),5000)
+  expect(waveDelay(9),5000)
+  expect(waveDelay(14),10000)
+  expect(delays.length,5)
+  expect(delays.every(ms=>ms===5000),true)
+  expect(new Set(sent).size,10)
+  expect(results.every(r=>r.status==='fulfilled'),true)
+})

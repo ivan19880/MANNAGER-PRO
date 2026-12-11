@@ -1,4 +1,5 @@
 import { sendPush } from './transport.ts'
+import { dispatchInWaves } from './waves.ts'
 import type { Delivery } from './transport.ts'
 
 function reply(status: number, data: Record<string, unknown>) {
@@ -50,12 +51,12 @@ Deno.serve(async request => {
     if (!config.ivanovich_push_vapid) return reply(503, { error: 'configuration' })
     const vapid = { ...JSON.parse(config.ivanovich_push_vapid), subject: 'https://cqwlrlzhcphtygoctvvx.supabase.co' }
     const deliveries = await rpc('claim_push', {}) as Delivery[]
-    const results = await Promise.allSettled(deliveries.map(async item => {
+    const results = await dispatchInWaves(deliveries, async item => {
       const { status, retry } = await sendPush(item, vapid)
       return await rpc('finish_push', {
         delivery: item.id, token: item.claim_token, http_status: status, retry_after: retry,
       })
-    }))
+    })
     const unconfirmed = results.filter(result => result.status === 'rejected' || result.value !== true).length
     return reply(unconfirmed ? 503 : 200, { claimed: deliveries.length, unconfirmed })
   } catch {

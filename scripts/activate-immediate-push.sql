@@ -26,7 +26,7 @@ begin
       and decrypted_secret = 'https://cqwlrlzhcphtygoctvvx.supabase.co/functions/v1/send-push'),
     headers := jsonb_build_object('Content-Type','application/json','X-Ivanovich-Cron',
       (select decrypted_secret from vault.decrypted_secrets where name = 'ivanovich_push_cron_secret')),
-    body := '{}'::jsonb, timeout_milliseconds := 20000
+    body := '{}'::jsonb, timeout_milliseconds := 50000
   ) into request_id;
   return request_id;
 exception when others then

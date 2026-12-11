@@ -153,7 +153,7 @@ export function PushSettings({ db, org }: { db: SupabaseClient; org: string }) {
           </form>
           <div className="business-actions">
             <button type="button" disabled={busy || !device.enabled} onClick={() => void work(
-              () => run('test', { id: device.id }), 'Test enregistré. Envoi demandé immédiatement ; vérifiez les notifications de votre appareil.',
+              () => run('test', { id: device.id }), 'Test enregistré. Envoi demandé immédiatement. Nouveau test possible après 3 secondes.',
             )}>Envoyer un test</button>
             <button type="button" disabled={busy} onClick={() => setConfirm(device.id)}>Retirer l’appareil</button>
             {confirm === device.id && <>
