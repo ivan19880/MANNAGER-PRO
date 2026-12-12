@@ -52,10 +52,15 @@ export function notificationData(item: Delivery, now = Date.now()) {
     .format(deadline).replace(':', 'h')
   const service = (item.group_name || item.service_name)?.slice(0, 50) || 'numérique'
   const plan = item.plan_name ? ` (${item.plan_name.slice(0, 36)})` : ''
-  const customer = item.customer_name?.slice(0, 50)
+  const customer = item.customer_name?.trim().slice(0, 50)
+  if (expired) return {
+    title: customer ? `L’abonnement de ${customer} a expiré` : 'Abonnement expiré',
+    body: `${service}${plan} · A expiré le ${date} à ${time}.`,
+    tag: item.id, route,
+  }
   return {
-    title: expired ? 'Abonnement expiré' : remaining <= 2 ? 'Expiration imminente' : 'Rappel de renouvellement',
-    body: `L’abonnement ${service}${plan}${customer ? ' de ' + customer : ''} ${expired ? 'a expiré' : remaining === 0 ? 'expire aujourd’hui' : `expire dans ${remaining} jour${remaining === 1 ? '' : 's'}`}, le ${date} à ${time}.`,
+    title: remaining <= 2 ? 'Expiration imminente' : 'Rappel de renouvellement',
+    body: `L’abonnement ${service}${plan}${customer ? ' de ' + customer : ''} ${remaining === 0 ? 'expire aujourd’hui' : `expire dans ${remaining} jour${remaining === 1 ? '' : 's'}`}, le ${date} à ${time}.`,
     tag: item.id, route,
   }
 }

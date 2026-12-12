@@ -27,3 +27,7 @@ Sous iOS 16.4 ou ultérieur, ouvrir l’URL HTTPS dans Safari, choisir **Partage
 Le transport envoie aussi la structure Web Push déclarative (web_push: 8030) avec URL locale validée, titre, corps et silent:false. Les champs historiques sont conservés pour les anciens Service Workers. Le header Urgency: high demande une livraison prioritaire, sans contourner Concentration ni garantir la réception. Aucun changement des clés VAPID ou des appareils. La durée de validité et les règles de confidentialité restent inchangées. Un test sur l’iPhone est indispensable : le statut accepté du serveur ne prouve pas l’affichage.
 
 Le script `scripts/activate-progressive-push.sql` augmente la taille du lot et le timeout réseau à 50 secondes ; le cycle minute reprend les envois restants. Les quinze demandes au maximum commencent à +0, +5 et +10 secondes ; iOS décide de leur affichage et de leur regroupement.
+
+## Libellé personnalisé des expirations
+
+En mode détaillé, une notification à l’expiration affiche « L’abonnement de [nom du client] a expiré » en titre et « [service / sous-groupe] ([formule]) · A expiré le [date] à [heure de Douala]. » dans le corps. Les rappels anticipés, les tests, les liens authentifiés, les lots progressifs et la confidentialité restent inchangés. Désactiver « Masquer les détails sur l’écran verrouillé » sur son propre appareil pour recevoir ce texte ; le mode confidentiel continue de masquer le client, le service et l’échéance. L’option d’aperçu iOS détermine quand le contenu est visible. Aucun renvoi des anciennes notifications.
